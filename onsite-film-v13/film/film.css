@@ -1,0 +1,131 @@
+/* =====================================================================
+   ONSITE Brand Film v13 — Design System
+   컬러 · 타이포 · 그리드 · 디바이스 · 보조 그래픽 토큰
+   ===================================================================== */
+:root{
+  /* Color — HTML 원본 브랜드 컬러 기준 */
+  --blue:#2466E0;      /* Primary Blue */
+  --navy:#0F1E45;      /* Dark Navy */
+  --bg:#F5F7FB;        /* Light Background */
+  --white:#FFFFFF;
+  --sub:#55617A;       /* 서브 카피 (네이비 기반 회색) */
+  --mute:#8C96AA;      /* 비활성 / 보조 */
+  --line:#D9E0EB;      /* 헤어라인 */
+  --blue-soft:rgba(36,102,224,.08);
+  /* Grid — 1920×1080, 좌우 마진 128px, 8px 베이스라인 */
+  --L:128px; --R:1792px;
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html,body{width:1920px;height:1080px;overflow:hidden;background:var(--navy)}
+body{font-family:'Wanted Sans Variable','Wanted Sans',sans-serif;-webkit-font-smoothing:antialiased;color:var(--navy);text-rendering:geometricPrecision}
+#stage{position:absolute;left:0;top:0;width:1920px;height:1080px;overflow:hidden;background:var(--navy)}
+.abs{position:absolute;left:0;top:0}
+.layer{position:absolute;left:0;top:0;width:1920px;height:1080px}
+.hide{visibility:hidden}
+
+/* ---------- Backgrounds ---------- */
+.bg-dark{position:absolute;inset:0;background:
+  linear-gradient(rgba(255,255,255,.028) 1px,transparent 1px) 0 0/96px 96px,
+  linear-gradient(90deg,rgba(255,255,255,.028) 1px,transparent 1px) 0 0/96px 96px,
+  radial-gradient(1200px 800px at 70% 30%,#14275A 0%,var(--navy) 60%);}
+.bg-light{position:absolute;inset:0;background:
+  radial-gradient(circle,rgba(15,30,69,.075) 1.1px,transparent 1.4px) 12px 12px/24px 24px,
+  var(--bg);}
+.marks{position:absolute;inset:0;pointer-events:none}
+.marks i{position:absolute;width:14px;height:14px}
+.marks i::before,.marks i::after{content:'';position:absolute;background:rgba(15,30,69,.22)}
+.marks i::before{left:6px;top:0;width:1.5px;height:14px}
+.marks i::after{left:0;top:6px;width:14px;height:1.5px}
+
+/* ---------- Typography ---------- */
+.copy{position:absolute;left:0;top:0}
+.copy .eb{display:flex;align-items:center;gap:12px;font-size:17px;font-weight:700;letter-spacing:-.005em;color:var(--blue);margin-bottom:22px}
+.copy .eb i{display:block;width:24px;height:2px;background:currentColor}
+.copy .mc{font-size:58px;font-weight:700;line-height:1.24;letter-spacing:-.042em;color:var(--navy)}
+.copy .mc .ln{display:block;overflow:hidden;padding:0 .04em .04em 0}
+.copy .mc .ln>span{display:inline-block;white-space:nowrap}
+.copy .sc{margin-top:26px;font-size:22px;font-weight:500;line-height:1.62;letter-spacing:-.016em;color:var(--sub)}
+.copy .sc .ln{display:block;white-space:nowrap}
+.copy.center{text-align:center}
+.copy.center .eb{justify-content:center}
+.copy.dark .mc{color:#fff}
+.copy.dark .sc{color:rgba(255,255,255,.62)}
+.copy.display .mc{font-size:66px;letter-spacing:-.045em;line-height:1.22}
+
+/* ---------- Phone (실기기 비율 393×852 기준 커스텀 목업) ---------- */
+.phone{position:absolute;left:0;top:0;width:418px;height:872px;transform-origin:209px 436px}
+.ph-body{position:absolute;inset:0;border-radius:64px;background:linear-gradient(160deg,#1B2235,#0C111D 60%);
+  box-shadow:inset 0 0 0 1.5px #39425A,inset 0 0 0 4px #0B0F19,0 2px 0 rgba(255,255,255,.04),
+  0 60px 90px -36px rgba(15,30,69,.42),0 24px 40px -24px rgba(15,30,69,.30)}
+.ph-btn{position:absolute;background:#232B3F;border-radius:2px}
+.ph-screen{position:absolute;left:14px;top:14px;width:390px;height:844px;border-radius:50px;overflow:hidden;background:#fff}
+.ph-app{position:absolute;left:0;top:50px;width:390px;height:794px;overflow:hidden;background:#fff}
+.ph-img{position:absolute;left:0;top:0;width:390px;height:794px}
+.ph-dim{position:absolute;inset:0;background:#0F1E45;opacity:0}
+.ph-sb{position:absolute;left:0;top:0;width:390px;height:50px;display:flex;align-items:flex-end;justify-content:space-between;padding:0 30px 11px 40px;font-size:16.5px;font-weight:650;color:#0F1E45;background:#fff;letter-spacing:-.01em;font-variant-numeric:tabular-nums}
+.ph-sb svg{display:block}
+.ph-sys{display:flex;gap:6px;align-items:center}
+.ph-island{position:absolute;left:50%;top:11px;width:122px;height:35px;margin-left:-61px;border-radius:20px;background:#05070C}
+.ph-home{position:absolute;left:50%;bottom:8px;width:136px;height:5px;margin-left:-68px;border-radius:3px;background:#0F1E45;opacity:.82}
+.ph-fx{position:absolute;inset:0;pointer-events:none}
+.ph-flash{position:absolute;background:#fff;opacity:0;border-radius:12px}
+
+/* ---------- PC Window (모니터 목업 없이 UI를 펼친 형태) ---------- */
+.win{position:absolute;left:0;top:0;overflow:hidden;background:#fff;border-radius:18px;
+  box-shadow:0 0 0 1px rgba(15,30,69,.07),0 50px 90px -40px rgba(15,30,69,.32),0 18px 40px -20px rgba(15,30,69,.16)}
+.win-cam{position:absolute;left:0;top:0;transform-origin:0 0}
+.win-img{position:absolute;left:0;top:0}
+.hl{position:absolute;border-radius:10px;border:2px solid var(--blue);opacity:0}
+.hl.fill{background:rgba(36,102,224,.05)}
+
+/* ---------- Annotation chip ---------- */
+.chip{position:absolute;left:0;top:0;display:flex;align-items:center;gap:10px;height:46px;padding:0 20px 0 16px;border-radius:23px;background:#fff;
+  border:1px solid #E1E7F0;box-shadow:0 10px 28px -8px rgba(15,30,69,.18),0 2px 6px rgba(15,30,69,.05);
+  font-size:17px;font-weight:620;color:var(--navy);white-space:nowrap;letter-spacing:-.02em;opacity:0}
+.chip .d{width:8px;height:8px;border-radius:50%;background:var(--blue);flex:none}
+.chip b{font-weight:700;color:var(--blue)}
+.chip.navy{background:var(--navy);color:#fff;border-color:var(--navy)}
+.chip.navy b{color:#8DB4FF}
+
+/* ---------- Feature / step list ---------- */
+.steps{position:absolute;left:0;top:0}
+.steps .it{display:flex;align-items:center;gap:14px;height:40px;font-size:18px;font-weight:620;color:#A5AEBF;letter-spacing:-.02em;position:relative}
+.steps .it .n{font-size:14px;font-weight:700;width:26px;font-variant-numeric:tabular-nums;color:#B7BFCD}
+.steps .it .bar{position:absolute;left:-18px;top:10px;width:3px;height:20px;border-radius:2px;background:var(--blue);opacity:0}
+.steps .it.on{color:var(--navy)}
+.steps .it.on .n{color:var(--blue)}
+
+/* ---------- HUD ---------- */
+.hud{position:absolute;left:0;top:0;width:1920px;height:112px;pointer-events:none}
+.hud-steps{position:absolute;right:236px;top:41px;display:flex;align-items:center;gap:0}
+.hud-steps .s{display:flex;align-items:center;gap:9px;font-size:15px;font-weight:620;color:#A3ACBD;letter-spacing:-.015em}
+.hud-steps .s i{width:9px;height:9px;border-radius:50%;border:1.5px solid #B8C0CE;background:var(--bg);display:block}
+.hud-steps .s.on{color:var(--navy)}
+.hud-steps .s.on i{border-color:var(--blue);background:var(--blue);box-shadow:0 0 0 4px rgba(36,102,224,.14)}
+.hud-steps .s.done i{border-color:var(--blue);background:#fff}
+.hud-steps .ln{width:40px;height:1.5px;background:#CBD3DF;margin:0 14px;position:relative;overflow:hidden}
+.hud-steps .ln b{position:absolute;inset:0;background:var(--blue);transform-origin:0 50%;transform:scaleX(0)}
+.hud-time{position:absolute;right:128px;top:33px;height:26px;width:80px;overflow:hidden;font-size:17px;font-weight:650;color:var(--navy);font-variant-numeric:tabular-nums;letter-spacing:-.01em}
+.hud-time span{position:absolute;right:0;top:0;line-height:26px}
+.hud-time-l{position:absolute;right:212px;top:38px;font-size:13px;font-weight:600;color:#9AA4B6;letter-spacing:-.01em}
+
+/* ---------- S1 messages ---------- */
+.msg{position:absolute;left:0;top:0;padding:16px 22px 17px 16px;border-radius:20px;background:rgba(255,255,255,.065);border:1px solid rgba(255,255,255,.11);display:flex;gap:14px;align-items:flex-start;opacity:0}
+.msg .av{width:34px;height:34px;border-radius:50%;background:rgba(141,180,255,.16);color:#A9C4FF;font-size:14px;font-weight:700;display:flex;align-items:center;justify-content:center;flex:none;margin-top:1px}
+.msg .mh{font-size:14px;color:rgba(255,255,255,.5);font-weight:600;display:flex;gap:8px;margin-bottom:5px;letter-spacing:-.01em}
+.msg .mt{font-size:22px;font-weight:560;letter-spacing:-.022em;white-space:nowrap;color:rgba(255,255,255,.93)}
+
+/* ---------- Role map (S2 / S7) ---------- */
+.node-lb{position:absolute;left:0;top:0;width:360px;text-align:center;opacity:0}
+.node-lb .n{font-size:15px;font-weight:700;color:var(--blue);font-variant-numeric:tabular-nums;letter-spacing:.02em}
+.node-lb .r{margin-top:6px;font-size:28px;font-weight:700;letter-spacing:-.035em;color:var(--navy)}
+.node-lb .r small{font-size:15px;font-weight:600;color:var(--mute);margin-left:8px;letter-spacing:-.01em}
+.node-lb .t{margin-top:10px;font-size:17px;font-weight:500;line-height:1.6;color:var(--sub);letter-spacing:-.018em}
+.node-lb.dark .r{color:#fff}
+.node-lb.dark .n{color:#8DB4FF}
+
+/* ---------- Pointer ---------- */
+.cursor{position:absolute;left:0;top:0;width:34px;height:34px;filter:drop-shadow(0 6px 10px rgba(15,30,69,.28));opacity:0}
+.tap{position:absolute;left:0;top:0;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:50%;background:rgba(36,102,224,.20);border:2px solid rgba(255,255,255,.95);box-shadow:0 4px 14px rgba(15,30,69,.18);opacity:0}
+.ripple{position:absolute;left:0;top:0;width:64px;height:64px;margin:-32px 0 0 -32px;border-radius:50%;border:2px solid var(--blue);opacity:0}
+svg.over{position:absolute;left:0;top:0;width:1920px;height:1080px;overflow:visible;pointer-events:none}

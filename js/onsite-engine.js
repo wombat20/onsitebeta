@@ -72,6 +72,10 @@ function evPut(e){const m=evAll();m[e.code]=evClean(e);evSaveAll(m);if(e.code===
 function evRemove(code){const m=evAll();delete m[code];evSaveAll(m);}
 /* 서버에서 받은 목록으로 통째로 바꿔요 (온라인 모드) · 지금 공고 정보가 달라졌으면 true */
 function evReplaceAll(list){const m={};(list||[]).forEach(e=>{if(e&&evValid(e.code))m[e.code]=evClean(e);});evSaveAll(m);return evApply();}
+/* 공고별 지원자 수 (워크스페이스 표시용 · 이 기기에 마지막으로 본 값) */
+const EV_COUNT_KEY='onsitebeta:v2:evcount:'+EV_MODE;
+function evCounts(){try{const v=JSON.parse(localStorage.getItem(EV_COUNT_KEY)||'{}');return v&&typeof v==='object'?v:{};}catch(e){return {};}}
+function evSetCount(code,n){const m=evCounts();if(m[code]===n)return;m[code]=n;try{localStorage.setItem(EV_COUNT_KEY,JSON.stringify(m));}catch(e){}}
 /* 새 공고·수정 입력값 확인 · 문제가 있으면 안내 문구 */
 function evCheck(e,isNew){
   if(isNew&&!EV_CODE_RE.test(e.code||''))return '공고 코드는 영문 대문자로 시작하는 대문자·숫자 2~12자로 정해 주세요 (예: KFI27)';

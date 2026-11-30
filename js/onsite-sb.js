@@ -101,7 +101,11 @@ async function loadEvents(){
   const r=await sb.from('events').select('*');
   if(r.error){const e=new Error(r.error.message);e.status=errStatus(r);throw e;}
   const list=(r.data||[]).map(evFromRow);
-  if(list.length){const before=JSON.stringify(evAll());const ch=evReplaceAll(list);if(ch||before!==JSON.stringify(evAll()))fireDB();}   // 공고 목록 화면도 새로 그려요
+  let dirty=false;
+  if(list.length){const before=JSON.stringify(evAll());const ch=evReplaceAll(list);if(ch||before!==JSON.stringify(evAll()))dirty=true;}
+  // 워크스페이스의 공고별 지원자 수 (마스터 화면만 · 실패해도 무시)
+  if(STORE.app==='master'){try{const ro=await sb.from('roster').select('event_code,rows');if(!ro.error){const b=JSON.stringify(evCounts());list.forEach(e=>evSetCount(e.code,0));(ro.data||[]).forEach(x=>evSetCount(x.event_code,Array.isArray(x.rows)?x.rows.length:0));if(b!==JSON.stringify(evCounts()))dirty=true;}}catch(e){}}
+  if(dirty)fireDB();   // 워크스페이스도 새로 그려요
   return list;
 }
 STORE.loadEvents=loadEvents;

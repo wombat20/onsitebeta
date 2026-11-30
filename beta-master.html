@@ -33,9 +33,6 @@ svg.i.s14{width:14px;height:14px;}
 .nav-back{width:100%;display:flex;align-items:center;gap:8px;height:32px;padding:0 10px;border-radius:6px;font-size:13px;color:var(--tx3);margin-bottom:6px;}
 .nav-back:hover{background:var(--hover);color:var(--tx);}
 .nav-job{padding:6px 10px 14px;}
-button.nav-job{display:block;width:100%;text-align:left;background:none;border:0;font:inherit;color:inherit;cursor:pointer;border-radius:10px;padding:8px 10px 10px;margin-bottom:6px;}
-button.nav-job:hover{background:var(--bg-sub);}
-button.nav-job .m{display:flex;align-items:center;gap:4px;color:var(--pri);font-weight:600;}
 .nav-job .o{font-size:11.5px;color:var(--tx3);display:block;margin-bottom:2px;}
 .nav-job .n{font-size:13px;font-weight:600;line-height:1.4;display:block;}
 .nav-job .m{font-size:11.5px;color:var(--tx2);margin-top:4px;display:block;}
@@ -439,7 +436,7 @@ function modal({title,body,actions=[],wide}){
 }
 const closeModal=()=>{$('#modal-root').innerHTML='';};
 
-const S={view:(()=>{let v='';try{v=sessionStorage.getItem('onsitebeta:view')||'';}catch(e){}return v==='ws'||v==='job'?v:(LOCAL?'job':'ws');})(),wsQ:'',auth:false,booting:!LOCAL,busy:false,change:null,loginErr:'',lgId:'',page:(()=>{let p='';try{p=sessionStorage.getItem('onsitebeta:page')||'';sessionStorage.removeItem('onsitebeta:page');}catch(e){}return ['monitor','sched','people','admin'].includes(p)?p:'monitor';})(),monRoom:0,monQ:'',lastMin:nowMin(),seenLog:null};
+const S={view:(()=>{let v='';try{v=sessionStorage.getItem('onsitebeta:view')||'';}catch(e){}return v==='ws'||v==='job'?v:(LOCAL?'job':'ws');})(),wsQ:'',calY:new Date().getFullYear(),calM:new Date().getMonth()+1,calSel:`${new Date().getFullYear()}-${new Date().getMonth()+1}-${new Date().getDate()}`,auth:false,booting:!LOCAL,busy:false,change:null,loginErr:'',lgId:'',page:(()=>{let p='';try{p=sessionStorage.getItem('onsitebeta:page')||'';sessionStorage.removeItem('onsitebeta:page');}catch(e){}return ['monitor','sched','people','admin'].includes(p)?p:'monitor';})(),monRoom:0,monQ:'',lastMin:nowMin(),seenLog:null};
 /* 로컬 모드는 로그인 없이 시작 · 온라인 모드는 서버 로그인(js/onsite-sb.js) */
 if(LOCAL)S.auth=true;
 const MASTER_URL=location.origin+location.pathname;
@@ -481,29 +478,50 @@ const dateFromInput=v=>String(v||'').replace(/-/g,'.');
 const evMeta=e=>[e.org,e.date?`${e.date}(${evDow(e.date)})`:'',e.code].filter(Boolean).map(esc).join(' · ');
 /* 워크스페이스(내 공고 목록) ↔ 공고 안 화면 · 새로고침·공고 이동 뒤에도 보던 쪽을 유지해요 */
 function setView(v){S.view=v;try{sessionStorage.setItem('onsitebeta:view',v);}catch(e){}}
-function evStage(e){const t=todayStr();if(!e.date)return['일정 미정','off'];if(e.date===t)return['면접 당일','ok'];if(e.date<t)return['종료','off'];
-  const d=e.date.split('.').map(Number);const n=Math.round((new Date(d[0],d[1]-1,d[2])-new Date(new Date().setHours(0,0,0,0)))/864e5);return[`면접 준비 · D-${n}`,'pri'];}
+/* 진행 단계 (프로토타입과 같은 표시) · 면접일 기준 */
+function evStage(e){const t=todayStr();if(!e.date||e.date>t)return['면접 준비','warn'];if(e.date===t)return['현장 운영중','pri'];return['종료','off'];}
+/* 워크스페이스 · 프로토타입(master.html)의 워크스페이스와 같은 구성: 인사말 · 요약 숫자 · 공고 표 · 달력 */
 function pgWorkspace(){
   const L=EVENTS.list();if(!L.some(e=>e.code===CONFIG.code)&&(LOCAL||STORE.loaded))L.unshift(EVENTS.current());
-  const q=(S.wsQ||'').trim();const list=L.filter(e=>!q||(e.title+e.org+e.code).includes(q));
-  const t=todayStr();const live=L.filter(e=>e.date===t).length,prep=L.filter(e=>e.date>t).length,done=L.filter(e=>e.date&&e.date<t).length;
-  return `<div class="phead"><div><h1>안녕하세요, ${esc(ME.name)}님</h1><p>면접 당일 ${live}건 · 면접 준비 ${prep}건 · 종료 ${done}건</p></div>
+  if(LOCAL||STORE.loaded)evSetCount(CONFIG.code,R().length);const cnt=evCounts();
+  const q=(S.wsQ||'').trim();const list=L.filter(e=>!q||(e.title+e.org).includes(q));
+  const t=todayStr();const live=L.filter(e=>e.date===t).length,prep=L.filter(e=>!e.date||e.date>t).length,done=L.filter(e=>e.date&&e.date<t).length;
+  const days={};L.forEach(e=>{if(!e.date)return;const[y,m,d]=e.date.split('.').map(Number);(days[`${y}-${m}-${d}`]=days[`${y}-${m}-${d}`]||[]).push(e);});
+  const N=new Date();const tk=`${N.getFullYear()}-${N.getMonth()+1}-${N.getDate()}`;
+  const Y=S.calY,M=S.calM;const first=new Date(Y,M-1,1).getDay(),last=new Date(Y,M,0).getDate();
+  const cells=[];for(let i=0;i<first;i++)cells.push('<span></span>');for(let d=1;d<=last;d++){const k=`${Y}-${M}-${d}`;cells.push(`<button class="${days[k]?'has':''} ${S.calSel===k?'sel':''} ${k===tk?'today':''}" data-act="calSel" data-k="${k}">${d}</button>`);}
+  const selJobs=days[S.calSel]||[];const nOf=e=>cnt[e.code]==null?'—':cnt[e.code]+'명';
+  return `
+  <div class="phead"><div><h1>안녕하세요, ${esc(ME.name)}님</h1><p>현장 운영 ${live}건 · 면접 준비 ${prep}건 · 종료 ${done}건</p></div>
     <div class="pr"><button class="btn pri" data-act="evNew">${ic('plus','s14')}신규 공고 등록</button></div></div>
-  <section>
-    <div class="sec-h"><h2>공고</h2><span class="meta">${list.length}건</span><span class="sp"></span><div class="search" style="width:260px">${ic('search','s14')}<input class="input" placeholder="공고명 또는 기관명 검색" data-inp="wsQ" value="${esc(S.wsQ||'')}"></div></div>
-    <div class="tbl"><table><thead><tr><th style="width:44%">공고명</th><th>기관</th><th>면접일</th><th>공고 코드</th><th>진행 단계</th><th></th></tr></thead><tbody>
-    ${list.map(e=>{const[l,tone]=evStage(e);return `<tr class="click" data-act="openJob" data-code="${esc(e.code)}"><td class="strong">${esc(e.title)}</td><td class="muted">${esc(e.org)||'—'}</td><td class="muted num">${e.date?`${esc(e.date)}(${evDow(e.date)})`:'—'}</td><td class="muted num">${esc(e.code)}</td><td><span class="st ${tone}">${l}</span></td><td class="r faint">${ic('chev','s14')}</td></tr>`;}).join('')||`<tr><td colspan="6" class="faint" style="padding:30px;text-align:center">${q?'검색 결과 없음':'아직 공고가 없어요 · 신규 공고 등록으로 시작해 보세요'}</td></tr>`}
-    </tbody></table></div>
-    <div class="note">공고를 누르면 그 공고의 현장 운영·시간표·운영자 초대 화면으로 들어가요 · 공고마다 시간표·현장 기록·운영자 계정이 따로 관리돼요</div>
-  </section>`;
+  <div class="kpis">
+    <div class="kpi"><div class="lb">현장 운영</div><div class="vl">${live}<small>건</small></div></div>
+    <div class="kpi"><div class="lb">면접 준비</div><div class="vl">${prep}<small>건</small></div></div>
+    <div class="kpi"><div class="lb">종료</div><div class="vl">${done}<small>건</small></div></div>
+  </div>
+  <div class="cols" style="grid-template-columns:minmax(0,1fr) 300px">
+    <section>
+      <div class="sec-h"><h2>공고</h2><span class="meta">${list.length}건</span><span class="sp"></span><div class="search" style="width:260px">${ic('search','s14')}<input class="input" placeholder="공고명 또는 기관명 검색" data-inp="wsQ" value="${esc(S.wsQ||'')}"></div></div>
+      <div class="tbl"><table><thead><tr><th style="width:40%">공고명</th><th>기관</th><th>면접일</th><th>지원자</th><th>진행 단계</th><th></th></tr></thead><tbody>
+      ${list.map(e=>{const[l,tone]=evStage(e);return `<tr class="click" data-act="openJob" data-code="${esc(e.code)}"><td class="strong">${esc(e.title)}</td><td class="muted">${esc(e.org)}</td><td class="muted num">${esc(e.date)}</td><td class="muted num">${nOf(e)}</td><td><span class="st ${tone}">${l}</span></td><td class="r faint">${ic('chev','s14')}</td></tr>`;}).join('')||`<tr><td colspan="6" class="faint" style="padding:30px;text-align:center">${q?'검색 결과 없음':'등록된 공고 없음'}</td></tr>`}
+      </tbody></table></div>
+    </section>
+    <aside>
+      <div class="cal-h"><button data-act="calMove" data-d="-1">${ic('back','s14')}</button><b>${Y}. ${pad(M)}</b><button data-act="calMove" data-d="1">${ic('chev','s14')}</button></div>
+      <div class="cal">${['일','월','화','수','목','금','토'].map(w=>`<span class="w">${w}</span>`).join('')}${cells.join('')}</div>
+      <div style="border-top:1px solid var(--line);margin-top:14px;padding-top:14px">
+        <div class="strong" style="font-size:13px;color:var(--pri);margin-bottom:6px">${S.calSel.split('-')[1]}월 ${S.calSel.split('-')[2]}일 면접</div>
+        ${selJobs.length?selJobs.map(e=>`<div class="click" data-act="openJob" data-code="${esc(e.code)}" style="padding:6px 0;cursor:pointer"><div class="strong" style="font-size:13px">${esc(e.title)}</div><div class="faint" style="font-size:12px">${esc(e.org)} · ${nOf(e)}</div></div>`).join(''):'<div class="faint" style="font-size:12.5px">예정 면접 없음</div>'}
+      </div>
+    </aside>
+  </div>`;
 }
 function evFormModal(isNew){
-  const e=isNew?{code:'',title:'',org:'',date:'',place:''}:EVENTS.current();S.evNew=isNew;
-  modal({title:isNew?'신규 공고 등록':'공고 정보 수정',body:`<div class="field"><label>공고명</label><input class="input" id="ev-t" maxlength="120" placeholder="예) 2027년 ○○기관 채용 1차면접 전형" value="${esc(e.title)}"></div>
-    <div class="fgrid"><div class="field"><label>기관</label><input class="input" id="ev-o" maxlength="60" placeholder="예) ○○기관" value="${esc(e.org)}"></div><div class="field"><label>면접일</label><input class="input" id="ev-d" type="date" value="${esc(dateToInput(e.date))}"></div></div>
-    <div class="fgrid">${isNew?`<div class="field"><label>공고 코드 (선택)</label><input class="input" id="ev-c" maxlength="12" placeholder="비우면 자동 · 예) KFI27" autocomplete="off" style="text-transform:uppercase"></div>`:''}<div class="field"${isNew?'':' style="grid-column:1/-1"'}><label>면접 장소 (선택)</label><input class="input" id="ev-p" maxlength="80" placeholder="예) 본관 3층" value="${esc(e.place)}"></div></div>
-    <div class="lg-err" id="ev-err" style="margin:0 0 10px;display:none"></div>
-    <div class="note" style="margin-top:0">${isNew?'공고 코드는 운영자 아이디의 앞부분이 돼요 (예: KFI27 → KFI27-S01) · 영문 대문자·숫자 2~12자 · 비워 두면 면접일로 자동으로 정해요 · 만든 뒤에는 바꿀 수 없어요<br>등록하면 시간표 올리기부터 시작해요':`공고 코드 ${esc(CONFIG.code)} 는 바꿀 수 없어요 · 고친 내용은 운영자 화면에도 바로 반영돼요`}</div>`,
+  const e=isNew?{code:'',title:'',org:J.org,date:'',place:''}:EVENTS.current();S.evNew=isNew;
+  modal({title:isNew?'신규 공고 등록':'공고 정보 수정',body:`<div class="field"><label>공고명</label><input class="input" id="ev-t" maxlength="120" placeholder="예) 2025년 하반기 공개채용" value="${esc(e.title)}"></div>
+    <div class="fgrid"><div class="field"><label>기관</label><input class="input" id="ev-o" maxlength="60" value="${esc(e.org)}"></div><div class="field"><label>면접일</label><input class="input" id="ev-d" type="date" value="${esc(dateToInput(e.date))}"></div></div>
+    <div class="field" style="margin:0"><label>면접 장소 (안내 문구 사용)</label><input class="input" id="ev-p" maxlength="80" placeholder="예) 본관 3층 대기실" value="${esc(e.place)}"></div>
+    <div class="lg-err" id="ev-err" style="margin:10px 0 0;display:none"></div>`,
     actions:[{label:'취소',act:'closeModal'},{label:isNew?'등록':'저장',act:'evSave',cls:'pri'}]});
   setTimeout(()=>{const el=$('#ev-t');el&&el.focus();},0);
 }
@@ -524,12 +542,12 @@ function evAutoCode(date){const base='E'+String(date||'').replace(/\./g,'').slic
 async function evSave(){
   if(S.busy)return;const isNew=!!S.evNew;
   const E=$('#ev-err');const fail=m=>{if(E){E.style.display='flex';E.textContent=m;}else toast(m,true);};
-  const e={code:isNew?($('#ev-c').value.trim().toUpperCase()||evAutoCode(dateFromInput($('#ev-d').value))||'-'):CONFIG.code,title:$('#ev-t').value.trim(),org:$('#ev-o').value.trim(),date:dateFromInput($('#ev-d').value),place:$('#ev-p').value.trim()};
+  const e={code:isNew?(evAutoCode(dateFromInput($('#ev-d').value))||'-'):CONFIG.code,title:$('#ev-t').value.trim(),org:$('#ev-o').value.trim(),date:dateFromInput($('#ev-d').value),place:$('#ev-p').value.trim()};
   const err=evCheck(Object.assign({},e,{code:e.code==='-'?'AUTO':e.code}),isNew);if(err)return fail(err);
   S.busy=true;setBusy('evSave',isNew?'등록하는 중…':'저장하는 중…');
   let r;try{r=await (isNew?EVENTS.create(e):EVENTS.update(e));}catch(x){r={ok:false,message:'처리하지 못했어요 · 잠시 후 다시 시도해 주세요'};}finally{S.busy=false;}
   if(!r.ok){const b=document.querySelector('[data-act="evSave"]');if(b){b.disabled=false;b.textContent=isNew?'등록':'저장';}return fail(r.message||'처리하지 못했어요');}
-  if(isNew){addLog(WHO,`공고 등록 · ${e.title} (${e.code})`);closeModal();pending=false;toast('공고 등록 · 시간표 올리기부터 시작해요');if(!(await evLeave(e.code,'sched')))render();return;}
+  if(isNew){addLog(WHO,`공고 등록 · ${e.title} (${e.code})`);closeModal();pending=false;toast('공고 등록 · 시간표 업로드부터 시작');if(!(await evLeave(e.code,'sched')))render();return;}
   addLog(WHO,`공고 정보 수정 · ${e.title} · ${e.date}${e.place?' · '+e.place:''}`);closeModal();pending=false;render();toast('공고 정보를 저장했어요');
 }
 async function evDelete(){
@@ -549,12 +567,13 @@ function renderNav(){
   const late=lateConduct(nowMin()).length;
   const [sl,st]=syncLabel();
   if(S.view==='ws'){$('#nav').innerHTML=`<div class="nav-logo">${LOGO}<span class="beta">BETA</span></div><div class="nav-body">
-    <button class="nav-item on" data-act="evOpen">${ic('grid')}공고<span class="tail">${EVENTS.list().length||''}</span></button>
+    <button class="nav-item on" data-act="evOpen">${ic('grid')}워크스페이스</button>
     ${LOCAL?`<div style="padding:16px 10px 0"><span class="syncdot ${st}">${sl}</span></div>`:''}
   </div>
   <div class="nav-foot"><div class="me"><div class="avatar">${esc(ME.name[0])}</div><div><div class="nm">${esc(ME.name)}</div><div class="rl">${LOCAL?'로컬 모드':'마스터 관리자'}</div></div></div>${LOCAL?'':`<button class="btn sm block mt8" data-act="logout">${ic('logout','s14')}로그아웃</button>`}</div>`;return;}
   $('#nav').innerHTML=`<div class="nav-logo">${LOGO}<span class="beta">BETA</span></div><div class="nav-body">
-    <button class="nav-job" data-act="evOpen" title="공고 목록으로 · 신규 공고 등록"><span class="o">${esc(J.org)}${J.org?' · ':''}${esc(DATE_LABEL)}</span><span class="n">${esc(J.name)}</span><span class="m">${ic('back','s14')}공고 목록</span></button>
+    <button class="nav-back" data-act="evOpen">${ic('back','s14')}워크스페이스</button>
+    <div class="nav-job"><span class="o">${esc(J.org)}</span><span class="n">${esc(J.name)}</span><span class="m">${esc(CONFIG.date)}${CONFIG.place?' · '+esc(CONFIG.place):''}</span></div>
     ${PAGES.map(([id,n,i])=>{let tail='';if(id==='monitor'&&late)tail=`<span style="color:var(--err)">${late}</span>`;if(id==='sched')tail=J.ready?ic('check','s14'):'<span style="color:var(--err)">필요</span>';if(id==='people')tail=LOCAL?'':String(opList().filter(o=>!o.disabled).length);
       return `<button class="nav-item ${S.page===id?'on':''}" data-act="page" data-p="${id}">${ic(i)}${n}<span class="tail">${tail}</span></button>`;}).join('')}
     <div style="padding:16px 10px 0"><span class="syncdot ${st}">${sl}</span></div>
@@ -833,12 +852,12 @@ function pgAdmin(){
   return `<div class="phead"><div><h1>베타 관리</h1><p>공고 · 내 계정 · 데이터 저장 상태 · 기록 내보내기 · 초기화</p></div><div class="pr">${headRight()}</div></div>
   <div class="cols" style="grid-template-columns:minmax(0,1fr) 340px">
     <section>
-      <div class="sec-h"><h2>공고</h2><span class="meta">${esc(CONFIG.code)}</span><span class="sp"></span><button class="btn sm" data-act="evOpen">${ic('grid','s14')}공고 목록</button><button class="btn sm" data-act="evEdit">${ic('edit','s14')}정보 수정</button></div>
+      <div class="sec-h"><h2>공고</h2><span class="meta">${esc(CONFIG.code)}</span><span class="sp"></span><button class="btn sm" data-act="evOpen">${ic('grid','s14')}워크스페이스</button><button class="btn sm" data-act="evEdit">${ic('edit','s14')}정보 수정</button></div>
       <div class="kv"><span class="k">공고명</span><span class="strong" style="text-align:right">${esc(J.name)}</span></div>
       <div class="kv"><span class="k">기관</span><span class="strong">${esc(J.org)||'—'}</span></div>
       <div class="kv"><span class="k">면접일</span><span class="strong">${esc(DATE_LABEL)}</span></div>
       <div class="kv"><span class="k">면접 장소</span><span class="strong">${esc(CONFIG.place)||'—'}</span></div>
-      <div class="note">새 채용 공고가 생기면 <b>공고 목록 &gt; 신규 공고 등록</b>으로 바로 만들 수 있어요 · 공고마다 시간표·현장 기록·운영자 계정이 따로예요</div>
+      <div class="note">새 채용 공고가 생기면 <b>워크스페이스 &gt; 신규 공고 등록</b>으로 바로 만들 수 있어요 · 공고마다 시간표·현장 기록·운영자 계정이 따로예요</div>
       <div class="sec-h" style="margin-top:32px"><h2>내 계정</h2><span class="meta">마스터 관리자</span></div>
       <div class="kv"><span class="k">이름</span><span class="strong">${esc(ME.name)}</span></div>
       ${LOCAL?`<div class="kv"><span class="k">모드</span><span class="strong">로컬 모드 · 로그인 없음</span></div>`:`<div class="kv"><span class="k">아이디</span><span class="strong">${esc(ME.id)}</span></div>
@@ -1052,6 +1071,8 @@ document.addEventListener('click',e=>{
     case 'login':doLogin();break;
     case 'evOpen':setView('ws');render();window.scrollTo(0,0);break;
     case 'openJob':openJob(t.dataset.code,t);break;
+    case 'calSel':S.calSel=t.dataset.k;render();break;
+    case 'calMove':{let m=S.calM+ +t.dataset.d,y=S.calY;if(m<1){m=12;y--;}if(m>12){m=1;y++;}S.calM=m;S.calY=y;render();break;}
     case 'evNew':evFormModal(true);break;
     case 'evEdit':evFormModal(false);break;
     case 'evSave':evSave();break;
@@ -1140,7 +1161,7 @@ document.addEventListener('contextmenu',e=>{if(e.target.closest('.secure')){e.pr
 document.addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&['p','s'].includes(e.key.toLowerCase())){e.preventDefault();toast('인쇄·저장 제한 · 개인정보 보호',true);}});
 document.addEventListener('keydown',e=>{if(e.key!=='Enter'||e.isComposing)return;const id=e.target.id;
   if(['lg-id','lg-pw'].includes(id)){e.preventDefault();doLogin();}else if(['np1','np2'].includes(id)){e.preventDefault();savePw();}
-  else if(['mp0','mp1','mp2'].includes(id)){e.preventDefault();changeMasterPw();}else if(['ev-t','ev-o','ev-c','ev-p'].includes(id)){e.preventDefault();evSave();}else if(['no-n','no-p'].includes(id)){e.preventDefault();createOp();}});
+  else if(['mp0','mp1','mp2'].includes(id)){e.preventDefault();changeMasterPw();}else if(['ev-t','ev-o','ev-p'].includes(id)){e.preventDefault();evSave();}else if(['no-n','no-p'].includes(id)){e.preventDefault();createOp();}});
 
 /* 계정이 중지·삭제·재발급되면 서버가 알려줘요 → 로그인 화면으로 */
 STORE.onKicked=msg=>{S.auth=false;S.change=null;S.loginErr=msg||'';closeModal();render();};

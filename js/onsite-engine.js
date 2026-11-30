@@ -150,6 +150,8 @@ EV_READY=true;
 let CONDUCT_BASE=[];
 let CONDUCT_NOS={};   // 행동 강령 id → 그 면접의 지원자들
 const conductExtra=()=>Array.isArray(J.labels&&J.labels._conduct)?J.labels._conduct:[];
+/* 올린 시간표에 그 단계(준비실 이동·준비 시작·면접실 이동) 시각이 하나라도 있나요 · 없으면 화면에 그 열을 만들지 않아요 */
+const hasStep=k=>(J.all||[]).some(r=>r[k]);
 const shortField=f=>{const p=String(f||'').split('_');return p[p.length-1]||f||'';};
 const stepLabel=(k,room)=>((J.labels[k]||{})[room])||STEP_LABEL[k];
 function rosterRows(r){if(!r||!r.rows)return[];const rows=Array.isArray(r.rows)?r.rows:Object.keys(r.rows).sort((a,b)=>a-b).map(k=>r.rows[k]);return rows.filter(Boolean);}

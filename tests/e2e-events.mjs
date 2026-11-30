@@ -196,6 +196,7 @@ try {
     const heads = () => m.locator('table.board thead th').allInnerTexts();
     let h = await heads();
     assert(!h.includes('성별') && h.includes('면접비') && !h.includes('거주지'), '기본: ' + h.join());
+    assert(!h.includes('면접실 이동') && h.includes('집결') && h.includes('시작'), '시간표에 면접실 이동 시각이 없으면 그 열도 없어요: ' + h.join());
     await m.click('[data-act="optOpen"]');
     await m.check('#op-g'); await m.uncheck('#op-f'); await m.fill('#op-c', '거주지');
     await m.click('[data-act="optSave"]');

@@ -15,11 +15,13 @@
    - 전체 스냅숏 교체: replaceDB(next)
    - 연결 상태: SYNC.state = 'live' | 'poll' | 'connecting' | 'error' | 'local' · 대기 건수 STORE.pending
    ===================================================================== */
-const STORE={app:(window.ONSITE_APP||'master'),mode:(QS.get('local')==='1'||!CONFIG.SB_URL)?'local':'sb',remote:null,pending:0};
+const STORE={app:EV_APP,mode:EV_MODE,remote:null,pending:0};
 /* 로컬 모드: 마스터·운영자 탭이 같은 키를 공유 · 온라인 모드: 앱별 캐시 (같은 github.io 의 다른 저장소와 겹치지 않도록 v2 이름공간) */
-let STORE_KEY=STORE.mode==='local'
-  ?'onsitebeta:v2:local:'+CONFIG.code+':'+CONFIG.date
-  :'onsitebeta:v2:sb:'+CONFIG.code+':'+CONFIG.date+':'+STORE.app;
+/* 키의 날짜 자리는 이름공간일 뿐이에요 (기본 공고 날짜로 고정 · 공고의 면접일을 고쳐도 저장된 화면·대기열이 그대로 이어지게) */
+const storeKeyFor=(code,mode,app)=>mode==='local'
+  ?'onsitebeta:v2:local:'+code+':'+EV_BUILTIN.date
+  :'onsitebeta:v2:sb:'+code+':'+EV_BUILTIN.date+':'+app;
+let STORE_KEY=storeKeyFor(CONFIG.code,STORE.mode,STORE.app);
 
 function emptyDB(){return{apps:{},conduct:{},extra:{},log:{},accounts:{ops:{}},roster:null,resetAt:Date.now()};}
 function normDB(v){const d=emptyDB();if(v&&typeof v==='object')Object.keys(d).forEach(k=>{if(v[k]!=null)d[k]=v[k];});if(!d.accounts||typeof d.accounts!=='object')d.accounts={};if(!d.accounts.ops)d.accounts.ops={};return d;}
@@ -73,7 +75,7 @@ function remoteSet(path,val){setIn(DB,path,val);}
 function replaceDB(next){DB=normDB(next);saveLocal();fireDB();}
 
 /* 비상 로컬 모드: 이 PC에 남아 있는 마지막 온라인 화면(시간표·현장 기록)을 로컬로 가져와요 */
-function onlineCacheKey(){return 'onsitebeta:v2:sb:'+CONFIG.code+':'+CONFIG.date+':'+STORE.app;}
+function onlineCacheKey(){return storeKeyFor(CONFIG.code,'sb',STORE.app);}
 function onlineCacheInfo(){if(STORE.mode!=='local')return null;try{const d=JSON.parse(localStorage.getItem(onlineCacheKey())||'null');if(!d||!d.roster||!rosterRows(d.roster).length)return null;return {n:rosterRows(d.roster).length,file:d.roster.file||'',at:d.roster.at||''};}catch(e){return null;}}
 function importOnlineCache(){
   try{const d=JSON.parse(localStorage.getItem(onlineCacheKey())||'null');if(!d||!d.roster)return false;
@@ -92,6 +94,35 @@ function syncLabel(){
     default:return['로컬 모드 · 이 브라우저에만 저장','mute'];
   }
 }
+
+/* ---------- 공고(행사) 추가·수정·삭제·전환 ----------
+   로컬 모드: 이 브라우저에만 · 온라인 모드: 서버 함수(admin-ops) → js/onsite-sb.js 의 STORE.admin
+   결과: {ok:true} | {ok:false,message} */
+const EVENTS={
+  list:evList,
+  current:()=>evGet(CONFIG.code)||Object.assign(evClean(EV_BUILTIN),{code:CONFIG.code}),
+  /* 지울 수 없는 공고: 기본 공고(로컬) · 마스터 계정이 속한 공고(온라인) */
+  home:()=>STORE.mode==='local'?EV_BUILTIN.code:((STORE.auth&&STORE.auth.me&&STORE.auth.me.eventCode)||EV_BUILTIN.code),
+  go:evGo,
+  async create(e){
+    e=evClean(e);const err=evCheck(e,true);if(err)return {ok:false,message:err};
+    if(STORE.mode==='sb')return STORE.admin?STORE.admin.createEvent(e):{ok:false,message:'온라인 모드 파일을 불러오지 못했어요 · 새로고침해 주세요'};
+    if(evAll()[e.code])return {ok:false,message:'이미 있는 공고 코드예요 · 다른 코드로 정해 주세요'};
+    evPut(e);return {ok:true,code:e.code};
+  },
+  async update(e){
+    e=evClean(Object.assign({},e,{code:CONFIG.code}));const err=evCheck(e,false);if(err)return {ok:false,message:err};
+    if(STORE.mode==='sb')return STORE.admin?STORE.admin.updateEvent(e):{ok:false,message:'온라인 모드 파일을 불러오지 못했어요 · 새로고침해 주세요'};
+    evPut(e);fireDB();return {ok:true};
+  },
+  async remove(){
+    const code=CONFIG.code;
+    if(code===EVENTS.home())return {ok:false,message:'이 공고는 지울 수 없어요'};
+    if(STORE.mode==='sb')return STORE.admin?STORE.admin.deleteEvent():{ok:false,message:'온라인 모드 파일을 불러오지 못했어요 · 새로고침해 주세요'};
+    evRemove(code);try{localStorage.removeItem(STORE_KEY);}catch(e){}
+    return {ok:true};
+  },
+};
 
 /* ---------- 계정 (이전 방식 호환용 · 온라인 모드의 계정은 서버에서 관리) ---------- */
 async function hashPw(id,pw){const b=new TextEncoder().encode(String(id).trim().toLowerCase()+'|'+pw+'|onsite-beta');

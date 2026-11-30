@@ -7,6 +7,7 @@
                  → js/onsite-engine.js → js/onsite-store.js → (온라인 모드) vendor/supabase-*.js, js/onsite-sb.js → 화면 스크립트
    ===================================================================== */
 const CONFIG={
+  /* 기본 공고 (title·org·date·code·place) · 새 공고는 여기에 넣지 말고 마스터 화면의 '공고 전환 > 새 공고 추가'로 만들어요 */
   title:'2026년 한국소방산업기술원 채용 1차면접(실기) 전형',
   org:'한국소방산업기술원',
   date:'2026.11.11', dow:'수',
@@ -38,17 +39,89 @@ const hash=s=>{let h=2166136261;for(const c of String(s))h=Math.imul(h^c.charCod
 const sum=a=>a.reduce((x,y)=>x+y,0);
 const natCmp=(a,b)=>String(a).localeCompare(String(b),'ko',{numeric:true});
 
-/* ---------- 시각 (실제 시계 · 테스트용 ?t=13:15 고정 가능) ---------- */
+/* =====================================================================
+   공고(행사) · 마스터 화면에서 그때그때 추가하고 골라 써요
+   - 위 CONFIG 의 title·org·date·code·place 는 '기본 공고'예요. 새 공고는 코드에 넣지 않고 마스터 화면에서 만들어요.
+   - 공고 목록은 온라인 모드에서는 서버(events 표)가 원본이고 이 기기에는 사본만 둬요 · 로컬 모드는 이 브라우저에만 있어요.
+   - 어떤 공고를 열지: 주소의 ?ev=코드 → 이 기기에서 마지막으로 고른 공고 → 기본 공고
+     (코드를 안다고 볼 수 있는 건 아니에요 · 온라인 모드의 접근은 서버가 계정별로 막아요)
+   - ?ev=TEST… 는 자동 테스트용이에요 (이 기기에 기억하지 않아요)
+   ===================================================================== */
 const QS=new URLSearchParams(location.search);
-/* 자동 테스트 전용: ?ev=TEST 로 테스트 행사에 연결해요 (실제 행사와 데이터가 분리돼 있고, 접근은 서버가 계정별로 막아요) */
-if(/^TEST[A-Z0-9-]{0,20}$/.test(QS.get('ev')||''))CONFIG.code=QS.get('ev');
+const EV_APP=window.ONSITE_APP||'master';
+const EV_MODE=(QS.get('local')==='1'||!CONFIG.SB_URL)?'local':'sb';
+const EV_BUILTIN={code:CONFIG.code,title:CONFIG.title,org:CONFIG.org,date:CONFIG.date,place:CONFIG.place};
+const EV_CODE_RE=/^[A-Z][A-Z0-9]{1,11}$/;        // 새 공고 코드: 영문 대문자로 시작 · 대문자·숫자 2~12자
+const EV_TEST_RE=/^TEST[A-Z0-9-]{0,20}$/;        // 자동 테스트용 코드
+const evValid=c=>typeof c==='string'&&(EV_CODE_RE.test(c)||EV_TEST_RE.test(c));
+const EV_LIST_KEY='onsitebeta:v2:events:'+EV_MODE;
+/* 로컬 모드는 같은 브라우저의 마스터·운영자 탭이 같은 공고를 봐요 · 온라인 모드는 화면별로 기억해요 */
+const EV_SEL_KEY='onsitebeta:v2:ev:'+(EV_MODE==='local'?'local':'sb:'+EV_APP);
+const evClean=e=>({code:String(e.code||''),title:String(e.title||'').trim(),org:String(e.org||'').trim(),date:String(e.date||'').trim(),place:String(e.place||'').trim()});
+function evAll(){
+  let m={};try{const v=JSON.parse(localStorage.getItem(EV_LIST_KEY)||'{}');if(v&&typeof v==='object'&&!Array.isArray(v))m=v;}catch(e){}
+  const out={};Object.keys(m).forEach(k=>{if(evValid(k)&&m[k]&&typeof m[k]==='object')out[k]=evClean(Object.assign({},m[k],{code:k}));});
+  if(EV_MODE==='local'&&!out[EV_BUILTIN.code])out[EV_BUILTIN.code]=evClean(EV_BUILTIN);
+  return out;
+}
+function evSaveAll(m){try{localStorage.setItem(EV_LIST_KEY,JSON.stringify(m));}catch(e){}}
+/* 면접일이 늦은 공고부터 */
+function evList(){return Object.values(evAll()).sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:natCmp(a.code,b.code));}
+function evGet(code){return evAll()[code]||(code===EV_BUILTIN.code?evClean(EV_BUILTIN):null);}
+function evPut(e){const m=evAll();m[e.code]=evClean(e);evSaveAll(m);if(e.code===CONFIG.code)return evApply();return false;}
+function evRemove(code){const m=evAll();delete m[code];evSaveAll(m);}
+/* 서버에서 받은 목록으로 통째로 바꿔요 (온라인 모드) · 지금 공고 정보가 달라졌으면 true */
+function evReplaceAll(list){const m={};(list||[]).forEach(e=>{if(e&&evValid(e.code))m[e.code]=evClean(e);});evSaveAll(m);return evApply();}
+/* 새 공고·수정 입력값 확인 · 문제가 있으면 안내 문구 */
+function evCheck(e,isNew){
+  if(isNew&&!EV_CODE_RE.test(e.code||''))return '공고 코드는 영문 대문자로 시작하는 대문자·숫자 2~12자로 정해 주세요 (예: KFI27)';
+  if(isNew&&/^TEST/.test(e.code))return 'TEST 로 시작하는 코드는 자동 테스트용이라 쓸 수 없어요';
+  if(!e.title)return '공고명을 입력해 주세요';
+  if(e.title.length>120)return '공고명은 120자까지 쓸 수 있어요';
+  if((e.org||'').length>60)return '기관명은 60자까지 쓸 수 있어요';
+  const d=(e.date||'').match(/^(\d{4})\.(\d{2})\.(\d{2})$/);
+  if(!d||+d[2]<1||+d[2]>12||+d[3]<1||+d[3]>31)return '면접일을 골라 주세요';
+  if((e.place||'').length>80)return '면접 장소는 80자까지 쓸 수 있어요';
+  return '';
+}
+/* 운영자 아이디(예: KFI27-S01)의 앞부분이 공고 코드예요 */
+function evForId(id){const m=String(id||'').trim().toUpperCase().match(/^([A-Z0-9][A-Z0-9-]*)-S\d+$/);return m&&evValid(m[1])?m[1]:'';}
+const evDow=date=>{const d=String(date||'').match(/^(\d{4})\.(\d{2})\.(\d{2})$/);return d?'일월화수목금토'[new Date(+d[1],+d[2]-1,+d[3]).getDay()]:'';};
+/* 다른 공고로 이동: 이 기기에 기억하고 화면을 새로 열어요 (주소의 ?ev= 는 지워요 · hash 는 '#id=…' 처럼 넘겨요) */
+function evGo(code,hash){
+  if(!evValid(code))return false;
+  try{if(EV_TEST_RE.test(code))localStorage.removeItem(EV_SEL_KEY);else localStorage.setItem(EV_SEL_KEY,code);}catch(e){}
+  const q=new URLSearchParams(location.search);q.delete('ev');if(EV_TEST_RE.test(code))q.set('ev',code);
+  const qs=q.toString();const url=location.pathname+(qs?'?'+qs:'')+(hash!=null?hash:location.hash);
+  if(url===location.pathname+location.search+location.hash)location.reload();else{location.replace(url);if(url.split('#')[0]===location.pathname+location.search)location.reload();}
+  return true;
+}
+/* 지금 공고의 이름·기관·면접일·장소를 CONFIG 에 반영 · 달라졌으면 true (모르는 공고는 서버에서 받을 때까지 기본 공고 정보를 보여요) */
+let DATE_LABEL='';
+let EV_READY=false;   // 아래 J 가 만들어진 뒤부터 J 에도 반영해요
+function evApply(){
+  const e=evGet(CONFIG.code)||EV_BUILTIN;const dow=evDow(e.date)||CONFIG.dow;
+  const changed=CONFIG.title!==e.title||CONFIG.org!==e.org||CONFIG.date!==e.date||CONFIG.place!==e.place;
+  CONFIG.title=e.title;CONFIG.org=e.org;CONFIG.date=e.date;CONFIG.place=e.place;CONFIG.dow=dow;
+  DATE_LABEL=`${CONFIG.date}(${CONFIG.dow})`;
+  if(EV_READY){J.name=CONFIG.title;J.org=CONFIG.org;}
+  return changed;
+}
+(function(){
+  const q=QS.get('ev')||'';let c='';
+  if(evValid(q)){c=q;if(!EV_TEST_RE.test(q)){try{localStorage.setItem(EV_SEL_KEY,q);}catch(e){}}}
+  else{try{c=localStorage.getItem(EV_SEL_KEY)||'';}catch(e){}}
+  if(evValid(c)&&(EV_MODE!=='local'||EV_TEST_RE.test(c)||evAll()[c]))CONFIG.code=c;   // 검증된 공고 코드만 (로컬 모드는 이 브라우저에 있는 공고만)
+  evApply();
+})();
+
+/* ---------- 시각 (실제 시계 · 테스트용 ?t=13:15 고정 가능) ---------- */
 let FIXED=(QS.get('t')&&/^\d{1,2}:\d{2}$/.test(QS.get('t')))?T(QS.get('t')):null;
 function nowMin(){if(FIXED!=null)return FIXED;const d=new Date();return d.getHours()*60+d.getMinutes();}
 function shiftClock(d){if(FIXED==null)return;FIXED=Math.max(T('07:00'),Math.min(T('20:00'),FIXED+d));}
 function todayStr(){const d=new Date();return `${d.getFullYear()}.${pad(d.getMonth()+1)}.${pad(d.getDate())}`;}
 const isEventDay=()=>todayStr()===CONFIG.date;
 function stamp(){const d=new Date();return `${pad(d.getMonth()+1)}.${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;}
-const DATE_LABEL=`${CONFIG.date}(${CONFIG.dow})`;
 
 /* =====================================================================
    시간표 (업로드한 엑셀 기준)
@@ -57,6 +130,7 @@ const DATE_LABEL=`${CONFIG.date}(${CONFIG.dow})`;
 const STEP_LABEL={prepMove:'준비실 이동',prepStart:'준비 시작',roomMove:'면접실 이동'};
 function blankApp(){return{status:'',device:'',inR:false,outR:false,fee:false,delay:0,note:'',ck:null};}
 const J={name:CONFIG.title,org:CONFIG.org,ready:false,v:0,file:'',labels:{},roster:[],byNo:{},apps:{},arrive:{},sched:{rooms:[]}};
+EV_READY=true;
 let CONDUCT_BASE=[];
 const shortField=f=>{const p=String(f||'').split('_');return p[p.length-1]||f||'';};
 const stepLabel=(k,room)=>((J.labels[k]||{})[room])||STEP_LABEL[k];

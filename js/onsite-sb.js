@@ -1,6 +1,7 @@
 /* =====================================================================
    ONSITE BETA · 온라인 모드 (Supabase)
    - 로그인: 마스터는 이메일, 운영관리자는 아이디(예: KFI26-S01) → 내부용 이메일로 바꿔 로그인
+   - 공고(행사): 지금 연 공고(CONFIG.code)의 데이터만 주고받아요 · 마스터는 맡은 공고를 오가고, 운영자는 아이디의 공고로 자동 이동
    - 쓰기: 화면에 먼저 반영 → 전송 대기열(이 기기에 보관) → 서버 · 실패하면 자동 재전송
    - 읽기: 처음에 전체를 불러오고, 이후에는 바뀐 것만 받아요
            (Realtime 변경 신호 + 주기 확인 · WebSocket이 막힌 곳에서도 3초마다 동기화)
@@ -36,7 +37,12 @@ function tfetch(input,init){
   if(s){if(s.aborted)c.abort();else s.addEventListener('abort',()=>c.abort(),{once:true});}
   return fetch(input,Object.assign({},init,{signal:c.signal})).finally(()=>clearTimeout(t));
 }
-const AUTH_STORAGE_KEY=`onsitebeta:v2:auth:${EV}:${STORE.app}`;
+/* 로그인 정보는 공고와 상관없이 화면(마스터/운영자)별로 하나만 둬요 → 공고를 바꿔도 다시 로그인하지 않아요
+   (자동 테스트용 TEST… 공고는 따로 보관해서 실제 로그인 정보와 섞이지 않아요) */
+const authNs=code=>EV_TEST_RE.test(code)?code:'main';
+const AUTH_STORAGE_KEY=`onsitebeta:v2:auth:${authNs(EV)}:${STORE.app}`;
+/* 예전 키(공고별)로 저장된 로그인 정보를 한 번 옮겨요 */
+if(authNs(EV)==='main'){try{const old=`onsitebeta:v2:auth:${EV_BUILTIN.code}:${STORE.app}`;const v=localStorage.getItem(old);if(v){if(!localStorage.getItem(AUTH_STORAGE_KEY))localStorage.setItem(AUTH_STORAGE_KEY,v);localStorage.removeItem(old);}}catch(e){}}
 const sb=lib.createClient(CONFIG.SB_URL,CONFIG.SB_KEY,{
   auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false,storageKey:AUTH_STORAGE_KEY},
   global:{fetch:tfetch},
@@ -87,7 +93,29 @@ async function callFn(action,body){
 
 /* ---------- 계정 ---------- */
 function toMe(m){return m?{userId:m.user_id,id:m.login_id,eventCode:m.event_code,kind:m.kind,name:m.name,role:m.role||(m.kind==='master'?'마스터':''),phone:m.phone||'',mustChange:!!m.must_change,disabled:!!m.disabled}:null;}
-function toAcc(m,temp){const a={name:m.name,role:m.role||'',phone:m.phone||'',mustChange:!!m.must_change,lastLogin:fmtTs(m.last_login),lastAt:m.last_login||'',createdAt:fmtTs(m.created_at),kind:m.kind,userId:m.user_id};if(temp)a.temp=temp;if(m.disabled)a.disabled=true;return a;}
+function toAcc(m,temp){const a={ev:m.event_code,name:m.name,role:m.role||'',phone:m.phone||'',mustChange:!!m.must_change,lastLogin:fmtTs(m.last_login),lastAt:m.last_login||'',createdAt:fmtTs(m.created_at),kind:m.kind,userId:m.user_id};if(temp)a.temp=temp;if(m.disabled)a.disabled=true;return a;}
+/* ---------- 공고(행사) ----------
+   내가 볼 수 있는 공고 목록(서버가 계정별로 걸러 줘요)을 받아 이 기기의 목록을 바꿔요 */
+const evFromRow=r=>({code:r.code,title:r.title||'',org:r.org||'',date:r.event_date||'',place:r.place||''});
+async function loadEvents(){
+  const r=await sb.from('events').select('*');
+  if(r.error){const e=new Error(r.error.message);e.status=errStatus(r);throw e;}
+  const list=(r.data||[]).map(evFromRow);
+  if(list.length&&evReplaceAll(list))fireDB();
+  return list;
+}
+STORE.loadEvents=loadEvents;
+/* 지금 연 공고를 이 계정이 볼 수 있나요? 'ok' | 'go'(내 공고로 이동 중) | 'deny'
+   운영자: 계정이 속한 공고 하나만 · 마스터: 계정이 속한 공고 + 추가로 만든(맡은) 공고 */
+async function ensureEvent(me){
+  const jump=code=>{if(!evValid(code)||authNs(code)!==authNs(EV))return 'deny';evGo(code);return 'go';};
+  if(me.kind!=='master')return me.eventCode===EV?'ok':jump(me.eventCode);
+  if(me.eventCode===EV){loadEvents().catch(()=>{});return 'ok';}
+  let list;try{list=await loadEvents();}catch(e){return 'ok';}   // 연결이 안 되면 일단 열고, 동기화할 때 서버가 막아요
+  if(list.some(e=>e.code===EV))return 'ok';
+  return jump(me.eventCode);
+}
+
 const AUTH={me:null,
   async loadMe(){
     const {data:{session}}=await sb.auth.getSession();if(!session)return null;
@@ -96,6 +124,9 @@ const AUTH={me:null,
     AUTH.me=toMe(r.data);return AUTH.me;
   },
   async signIn(loginId,pw){
+    // 운영자 아이디(예: KFI27-S01)의 앞부분이 공고 코드예요 → 다른 공고의 아이디면 그 공고 화면으로 먼저 옮겨요
+    const idEv=String(loginId||'').includes('@')?'':evForId(loginId);
+    if(idEv&&idEv!==EV&&authNs(idEv)===authNs(EV)){evGo(idEv,'#id='+encodeURIComponent(String(loginId).trim().toUpperCase()));return {ok:false,message:'이 아이디의 공고 화면으로 이동하는 중이에요 · 비밀번호를 다시 입력해 주세요'};}
     const email=idToEmail(loginId);
     const {data,error}=await sb.auth.signInWithPassword({email,password:pw});
     if(error)return {ok:false,message:authMsg(error)};
@@ -103,15 +134,25 @@ const AUTH={me:null,
     for(let i=0;i<2&&!me;i++){try{me=await AUTH.loadMe();err=null;if(!me)break;}catch(e){err=e;await sleep(800);}}
     const bad=async msg=>{await sb.auth.signOut({scope:'local'}).catch(()=>{});AUTH.me=null;return {ok:false,message:msg};};
     if(!me&&err)return bad('서버에 연결하지 못했어요 · 잠시 후 다시 로그인해 주세요');
-    if(!me||me.eventCode!==EV)return bad('이 행사에 등록된 계정이 아니에요 · 채용 담당자에게 문의해 주세요');
+    if(!me)return bad('이 공고에 등록된 계정이 아니에요 · 채용 담당자에게 문의해 주세요');
     if(me.disabled)return bad('사용 중지된 계정이에요 · 채용 담당자에게 문의해 주세요');
     if(STORE.app==='master'&&me.kind!=='master')return bad('운영관리자 계정은 운영자 화면에서 로그인해 주세요');
+    // 첫 비밀번호 변경 전에는 공고를 볼 수 없어요 → 바꾼 뒤(changePassword) 확인해요
+    if(!me.mustChange||me.kind!=='master'){
+      const ev=await ensureEvent(me);
+      if(ev==='deny')return bad('이 공고에 등록된 계정이 아니에요 · 채용 담당자에게 문의해 주세요');
+      if(ev==='go')return {ok:false,message:'내 공고 화면으로 이동하는 중이에요…'};
+    }
     if(!me.mustChange)touchLogin();
     return {ok:true,me,mustChange:me.mustChange};
   },
   async changePassword(oldPw,newPw){
     const r=await callFn('change_password',{old_password:oldPw,new_password:newPw});
-    if(r.ok&&AUTH.me){AUTH.me.mustChange=false;touchLogin();}
+    if(r.ok&&AUTH.me){AUTH.me.mustChange=false;
+      const ev=await ensureEvent(AUTH.me);
+      if(ev==='go')return {ok:false,message:'내 공고 화면으로 이동하는 중이에요…'};
+      if(ev==='deny'){await sb.auth.signOut({scope:'local'}).catch(()=>{});AUTH.me=null;return {ok:false,message:'비밀번호를 바꿨어요 · 이 공고에 등록된 계정이 아니에요 · 채용 담당자에게 문의해 주세요'};}
+      touchLogin();}
     return r;
   },
   /* discard=true: 사용자가 '그래도 로그아웃'을 고른 경우에만 이 기기에 남은 미전송 기록을 지워요.
@@ -134,14 +175,20 @@ function touchBeat(){if(RUN.on&&!document.hidden&&Date.now()-lastTouch>=BEAT_MS-
 STORE.auth=AUTH;
 
 const ADMIN={
-  async run(action,body){const r=await callFn(action,body);if(r.ok)await pull(true).catch(()=>{});return r;},
+  /* 모든 관리 요청에 지금 연 공고 코드를 실어 보내요 (서버가 이 마스터가 맡은 공고인지 확인해요) */
+  async run(action,body){const r=await callFn(action,Object.assign({event_code:EV},body||{}));if(r.ok)await pull(true).catch(()=>{});return r;},
   createOp(o){return ADMIN.run('create_op',o);},
   resetOp(id){return ADMIN.run('reset_op',{id});},
   setDisabled(id,disabled){return ADMIN.run('set_disabled',{id,disabled:!!disabled});},
   deleteOp(id){return ADMIN.run('delete_op',{id});},
   setRole(id,role){return ADMIN.run('set_role',{id,role});},
-  async resetEvent(){const r=await callFn('reset_event',{});if(r.ok){OUT.drop(op=>op.t!=='roster');await fullLoad().catch(()=>{});}return r;},
-  async purgeEvent(){const r=await callFn('purge_event',{});if(r.ok){OUT.drop(()=>true);await fullLoad().catch(()=>{});}return r;},
+  async resetEvent(){const r=await callFn('reset_event',{event_code:EV});if(r.ok){OUT.drop(op=>op.t!=='roster');await fullLoad().catch(()=>{});}return r;},
+  async purgeEvent(){const r=await callFn('purge_event',{event_code:EV});if(r.ok){OUT.drop(()=>true);await fullLoad().catch(()=>{});}return r;},
+  /* 공고 추가·수정·삭제 · 서버가 아직 이 기능을 모르면(bad_action) 안내해요 */
+  async evCall(action,body){const r=await callFn(action,body);if(!r.ok&&r.error==='bad_action')r.message='서버가 아직 공고 추가 기능으로 업데이트되지 않았어요 · 관리자에게 서버 반영을 요청해 주세요';return r;},
+  async createEvent(e){const r=await ADMIN.evCall('create_event',{code:e.code,title:e.title,org:e.org,date:e.date,place:e.place});if(r.ok){evPut(e);loadEvents().catch(()=>{});}return r;},
+  async updateEvent(e){const r=await ADMIN.evCall('update_event',{event_code:EV,title:e.title,org:e.org,date:e.date,place:e.place});if(r.ok){evPut(e);fireDB();}return r;},
+  async deleteEvent(){const r=await ADMIN.evCall('delete_event',{event_code:EV});if(r.ok){OUT.drop(()=>true,true);stopSync();try{localStorage.removeItem(STORE_KEY);localStorage.removeItem(OUTBOX_KEY());}catch(e){}evRemove(EV);}return r;},
 };
 STORE.admin=ADMIN;
 
@@ -257,6 +304,8 @@ function accountsFrom(members,secrets){
   return {ops,masters};
 }
 let again=false;   // 동기화 중에 새 변경 신호가 오면 끝난 뒤 한 번 더
+/* 서버가 알려준 지금 공고의 이름·기관·면접일·장소 (마스터가 고치면 운영자 화면에도 반영) · 달라졌으면 true */
+function seenEvent(e){if(!e||typeof e.title!=='string')return false;return evPut({code:EV,title:e.title,org:e.org||'',date:e.event_date||'',place:e.place||''});}
 const ackedAfter=(k,started)=>(OUT.ackAt[k]||0)>started;
 function applyApp(no,data,started){
   if(started&&ackedAfter('app:'+no,started)){again=true;return false;}
@@ -319,6 +368,7 @@ async function fullLoad(){
   (lg.data||[]).forEach(l=>{next.log[l.k]={at:l.at,who:l.who,txt:l.txt};});
   next.accounts=accountsFrom(d.members,d.secrets);
   next.resetAt=d.event&&d.event.reset_at;
+  seenEvent(d.event);
   // 초기화 전에 만들어졌는데 아직 못 보낸 기록은 버려요 (초기화한 내용이 되살아나지 않게)
   const ra=d.event&&d.event.reset_at;
   if(ra){const n=OUT.drop(o=>isStale(o,ra),true);if(n)notice(`초기화 전에 보내지 못한 기록 ${n}건은 반영하지 않았어요`);}
@@ -353,6 +403,7 @@ async function pull(force){
     const t0=Date.now();const d=await rpcPull(since,master?Math.max(0,CUR.logAfter-50):null);learnSkew(d.now,t0,Date.now());
     if(d.event&&CUR.resetAt&&d.event.reset_at!==CUR.resetAt){await fullLoad();return;}
     let changed=false;
+    if(seenEvent(d.event))changed=true;
     if(d.roster&&(d.roster.v!==CUR.rosterV||d.roster.updated_at!==CUR.rosterU)&&!pendingRoster()&&!ackedAfter('roster',started)){
       const ro=await fetchRoster();CUR.rosterV=ro?ro.v:null;CUR.rosterU=ro?ro.updated_at:null;
       const next=rosterFromRow(ro);if(!same(next,DB.roster||null)){remoteSet('roster',next);changed=true;}
@@ -483,6 +534,7 @@ async function startSync(){
   showBlocked();
   SYNC.state='connecting';fireDB();
   try{await fullLoad();setNet(true);touchLogin();}catch(e){setNet(false);console.warn('[onsite] 처음 불러오기 실패',e);}
+  if(isMasterView())loadEvents().catch(()=>{});   // 공고 전환 목록
   if(!RUN.on)return;
   subscribe();schedule();OUT.kick();
   clearInterval(RUN.beat);RUN.beat=setInterval(touchBeat,60000);
@@ -518,7 +570,7 @@ function cachedMe(uid){
   if(!uid||!DB.accounts)return null;
   const hit=Object.entries(DB.accounts.ops||{}).concat(Object.entries(DB.accounts.masters||{})).find(([,a])=>a.userId===uid);
   if(!hit)return null;const [id,a]=hit;
-  return {userId:uid,id,eventCode:EV,kind:a.kind,name:a.name,role:a.role||(a.kind==='master'?'마스터':''),phone:a.phone||'',mustChange:false,disabled:false};
+  return {userId:uid,id,eventCode:a.ev||EV,kind:a.kind,name:a.name,role:a.role||(a.kind==='master'?'마스터':''),phone:a.phone||'',mustChange:false,disabled:false};
 }
 function storedUserId(){try{const j=JSON.parse(localStorage.getItem(AUTH_STORAGE_KEY)||'null');return (j&&j.user&&j.user.id)||(j&&j.currentSession&&j.currentSession.user&&j.currentSession.user.id)||null;}catch(e){return null;}}
 STORE.boot=async function(){
@@ -538,7 +590,10 @@ STORE.boot=async function(){
     if(cm&&gs.data.session.user&&gs.data.session.user.id===cm.userId&&(STORE.app!=='master'||cm.kind==='master')){AUTH.me=cm;startSync();return {authed:true,me:cm};}
     const me=await AUTH.loadMe();
     if(!me)return {authed:false};
-    if(me.eventCode!==EV||me.disabled||me.mustChange||(STORE.app==='master'&&me.kind!=='master')){await sb.auth.signOut({scope:'local'}).catch(()=>{});AUTH.me=null;return {authed:false};}
+    if(me.disabled||me.mustChange||(STORE.app==='master'&&me.kind!=='master')){await sb.auth.signOut({scope:'local'}).catch(()=>{});AUTH.me=null;return {authed:false};}
+    const ev=await ensureEvent(me);
+    if(ev==='go')return new Promise(()=>{});   // 내 공고 화면으로 이동 중 (곧 새로 열려요)
+    if(ev==='deny'){await sb.auth.signOut({scope:'local'}).catch(()=>{});AUTH.me=null;return {authed:false};}
     await startSync();
     return {authed:true,me};
   }catch(e){

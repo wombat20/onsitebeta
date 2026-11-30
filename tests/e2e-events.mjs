@@ -1,0 +1,268 @@
+/* 공고(행사) 추가·전환·수정·삭제 E2E (Playwright · headless chromium)
+   1) 로컬 모드: 마스터 화면에서 새 공고 추가 → 그 공고로 이동 → 공고별 데이터 분리 → 수정 → 전환 → 삭제
+   2) 온라인 모드(가짜 서버): 실제 Supabase 로는 아무것도 보내지 않아요. 브라우저의 서버 요청을 모두 가로채
+      메모리 안의 가짜 응답으로 답해요 → 로그인 → 새 공고 추가(admin-ops create_event) → 다시 로그인하지 않고
+      새 공고로 이동 → 그 공고 코드로 동기화하는지, 운영자 초대 링크가 아이디의 공고로 옮겨 가는지 확인해요.
+   실행: node tests/e2e-events.mjs   (스크린숏: ONSITE_SHOTS) */
+import fs from 'node:fs';
+import path from 'node:path';
+import { REPO, SHOTS_DIR, loadPlaywright } from './lib/env.mjs';
+import { startServer } from './lib/serve.mjs';
+import { blockExternal } from './lib/golden-compute.mjs';
+
+const { chromium } = loadPlaywright();
+fs.mkdirSync(SHOTS_DIR, { recursive: true });
+const srv = await startServer([{ prefix: '/', dir: REPO }], 0);
+const BASE = srv.url;
+const browser = await chromium.launch();
+
+const errors = [];
+const IGNORE = /Failed to load resource|net::ERR_|fonts\/|pretendard|WantedSans|WebSocket/i;
+function watch(page, tag) {
+  page.on('pageerror', e => errors.push(`[${tag}] pageerror: ${e.message}`));
+  page.on('console', m => { if (m.type() === 'error' && !IGNORE.test(m.text())) errors.push(`[${tag}] console: ${m.text()}`); });
+  return page;
+}
+let failed = 0, passed = 0;
+async function step(name, fn) {
+  try { const note = await fn(); passed++; console.log(`  ok   ${name}${note ? ' · ' + note : ''}`); }
+  catch (e) { failed++; console.log(`  FAIL ${name}\n       ${String(e.stack || e).split('\n').slice(0, 4).join('\n       ')}`); throw e; }
+}
+const assert = (c, m) => { if (!c) throw new Error(m); };
+const shot = (page, name) => page.screenshot({ path: path.join(SHOTS_DIR, name) });
+const navText = page => page.locator('#nav .nav-job').innerText();
+const waitCode = (page, code) => page.waitForFunction(c => typeof CONFIG !== 'undefined' && CONFIG.code === c && !!document.querySelector('#nav .nav-item'), code, { timeout: 8000 });
+
+async function fillEvent(page, e) {
+  await page.fill('#ev-t', e.title);
+  if (e.org != null) await page.fill('#ev-o', e.org);
+  if (e.date) await page.fill('#ev-d', e.date);
+  if (e.code != null) await page.fill('#ev-c', e.code);
+  if (e.place != null) await page.fill('#ev-p', e.place);
+}
+
+try {
+  /* ================= 1) 로컬 모드 ================= */
+  console.log('[1] 로컬 모드');
+  const ctx = await browser.newContext({ deviceScaleFactor: 1 });
+  await blockExternal(ctx);
+  const m = watch(await ctx.newPage(), 'local-master');
+  await m.setViewportSize({ width: 1440, height: 900 });
+  await m.goto(`${BASE}/beta-master.html?local=1&t=10:00`);
+  await waitCode(m, 'KFI26');
+
+  await step('기본 공고로 열림 · 왼쪽 위에 공고 전환 버튼', async () => {
+    const t = await navText(m);
+    assert(t.includes('한국소방산업기술원') && t.includes('2026.11.11(수)') && t.includes('공고 전환'), t);
+    await m.evaluate(() => { dbSet('extra/x1', { t: '09:00', txt: '기본 공고 메모', who: '접수' }); });
+  });
+
+  await step('입력 확인: 코드 형식·공고명·면접일', async () => {
+    const r = await m.evaluate(() => [
+      evCheck({ code: 'kfi27', title: 'a', date: '2027.03.02' }, true),
+      evCheck({ code: 'TESTX', title: 'a', date: '2027.03.02' }, true),
+      evCheck({ code: 'KFI27', title: '', date: '2027.03.02' }, true),
+      evCheck({ code: 'KFI27', title: 'a', date: '' }, true),
+      evCheck({ code: 'KFI27', title: 'a', date: '2027.03.02' }, true),
+      evForId('kfi27-s03'), evForId('name@org.kr'), evDow('2027.03.02'),
+    ]);
+    assert(r[0] && r[1] && r[2] && r[3] && r[4] === '' && r[5] === 'KFI27' && r[6] === '' && r[7] === '화', JSON.stringify(r));
+  });
+
+  await step('새 공고 추가 → 그 공고로 이동 · 비어 있는 상태로 시작', async () => {
+    await m.click('#nav .nav-job');
+    await m.waitForSelector('.evlist .evrow.on');
+    await shot(m, 'events-list.png');
+    await m.click('[data-act="evNew"]');
+    await m.waitForSelector('#ev-c');
+    await m.click('[data-act="evSave"]');                       // 빈 채로 저장 → 안내
+    await m.waitForSelector('#ev-err', { state: 'visible' });
+    await fillEvent(m, { title: '2027년 테스트기관 채용 면접', org: '테스트기관', date: '2027-03-02', code: 'kfi27', place: '본관 3층' });
+    await shot(m, 'events-new.png');
+    await m.click('[data-act="evSave"]');
+    await waitCode(m, 'KFI27');
+    const t = await navText(m);
+    assert(t.includes('2027년 테스트기관 채용 면접') && t.includes('테스트기관') && t.includes('2027.03.02(화)'), t);
+    const st = await m.evaluate(() => ({ ready: J.ready, extra: Object.keys(DB.extra || {}).length, key: STORE_KEY, url: location.search, place: CONFIG.place }));
+    assert(!st.ready && st.extra === 0 && st.key.includes(':KFI27:') && !/ev=/.test(st.url) && st.place === '본관 3층', JSON.stringify(st));
+    return st.key;
+  });
+
+  await step('같은 코드로는 다시 만들 수 없음', async () => {
+    const r = await m.evaluate(() => EVENTS.create({ code: 'KFI27', title: 'x', org: '', date: '2027.03.02', place: '' }));
+    assert(r.ok === false && /이미 있는/.test(r.message), JSON.stringify(r));
+  });
+
+  await step('공고 정보 수정 → 화면에 바로 반영 · 새로고침해도 유지', async () => {
+    await m.click('[data-act="page"][data-p="admin"]');
+    await m.click('[data-act="evEdit"]');
+    await m.waitForSelector('#ev-t');
+    assert(await m.locator('#ev-c').count() === 0, '수정 창에는 코드 입력이 없어야 해요');
+    await fillEvent(m, { title: '2027년 테스트기관 채용 2차면접', date: '2027-03-09' });
+    await m.click('[data-act="evSave"]');
+    await m.waitForFunction(() => CONFIG.title === '2027년 테스트기관 채용 2차면접' && !document.querySelector('.modal'));
+    await m.evaluate(() => { dbSet('extra/x2', { t: '09:30', txt: '새 공고 메모', who: '인솔' }); });
+    await shot(m, 'events-admin.png');
+    await m.reload(); await waitCode(m, 'KFI27');
+    const t = await navText(m);
+    assert(t.includes('2차면접') && t.includes('2027.03.09(화)'), t);
+  });
+
+  await step('같은 브라우저의 운영자 화면도 같은 공고를 열어요 (로컬 모드)', async () => {
+    const o = watch(await ctx.newPage(), 'local-operator');
+    await o.setViewportSize({ width: 390, height: 844 });
+    await o.goto(`${BASE}/beta-operator.html?local=1&t=10:00`);
+    await o.waitForFunction(() => typeof CONFIG !== 'undefined' && CONFIG.code === 'KFI27');
+    const st = await o.evaluate(() => ({ title: J.name, place: CONFIG.place, extra: Object.keys(DB.extra || {}) }));
+    assert(st.title.includes('2차면접') && st.place === '본관 3층' && st.extra.join() === 'x2', JSON.stringify(st));
+    await o.close();
+  });
+
+  await step('공고 전환 → 기본 공고의 데이터는 그대로', async () => {
+    await m.click('#nav .nav-job');
+    await m.waitForSelector('.evlist .evrow');
+    assert(await m.locator('.evlist .evrow').count() === 2, '공고 2개');
+    await m.click('.evrow[data-code="KFI26"]');
+    await waitCode(m, 'KFI26');
+    const st = await m.evaluate(() => ({ extra: Object.keys(DB.extra || {}), title: J.name }));
+    assert(st.extra.join() === 'x1' && st.title.includes('한국소방산업기술원'), JSON.stringify(st));
+    await m.click('[data-act="page"][data-p="admin"]');
+    assert(await m.locator('[data-act="evDel"]').count() === 0, '기본 공고에는 삭제 버튼이 없어야 해요');
+  });
+
+  await step('추가한 공고 삭제 → 기본 공고로 돌아옴 · 그 공고 데이터만 지워짐', async () => {
+    await m.evaluate(() => EVENTS.go('KFI27')); await waitCode(m, 'KFI27');
+    await m.click('[data-act="page"][data-p="admin"]');
+    await m.click('[data-act="evDel"]');
+    await m.click('[data-act="evDelDo"]');                       // 확인 문구 없이 → 안 지워짐
+    assert(await m.evaluate(() => !!evAll().KFI27), '확인 문구 없이 지워졌어요');
+    await m.fill('#ed-c', '공고 삭제');
+    await m.click('[data-act="evDelDo"]');
+    await waitCode(m, 'KFI26');
+    const st = await m.evaluate(() => ({ codes: Object.keys(evAll()), gone: localStorage.getItem('onsitebeta:v2:local:KFI27:2026.11.11'), keep: Object.keys(DB.extra || {}) }));
+    assert(st.codes.join() === 'KFI26' && st.gone === null && st.keep.join() === 'x1', JSON.stringify(st));
+  });
+  await ctx.close();
+
+  /* ================= 2) 온라인 모드 · 가짜 서버 ================= */
+  console.log('[2] 온라인 모드 (가짜 서버 · 실제 서버로는 보내지 않아요)');
+  const engine = fs.readFileSync(path.join(REPO, 'js/onsite-engine.js'), 'utf8');
+  const SB = (engine.match(/SB_URL:'([^']+)'/) || [])[1];
+  assert(SB, 'CONFIG.SB_URL 을 찾지 못했어요');
+  const b64 = o => Buffer.from(JSON.stringify(o)).toString('base64url');
+  const UID = '11111111-1111-4111-8111-111111111111';
+  const token = () => [b64({ alg: 'HS256', typ: 'JWT' }), b64({ sub: UID, role: 'authenticated', exp: Math.floor(Date.now() / 1000) + 3600 }), 'sig'].join('.');
+  const user = { id: UID, aud: 'authenticated', role: 'authenticated', email: 'master@example.com', app_metadata: {}, user_metadata: {} };
+  const session = () => ({ access_token: token(), token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: 'r1', user });
+  const meRow = { user_id: UID, event_code: 'KFI26', login_id: 'master@example.com', kind: 'master', name: '김마스터', role: null, phone: null, must_change: false, disabled: false, last_login: null, created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z' };
+  const server = { events: { KFI26: { code: 'KFI26', title: '2026년 한국소방산업기술원 채용 1차면접(실기) 전형', org: '한국소방산업기술원', event_date: '2026.11.11', place: null, reset_at: '2026-11-01T00:00:00Z' } }, held: ['KFI26'], calls: [], pulls: [] };
+  const ctx2 = await browser.newContext({ deviceScaleFactor: 1 });
+  await blockExternal(ctx2);
+  await ctx2.route(SB + '/**', async route => {
+    const req = route.request(); const u = new URL(req.url()); const p = u.pathname;
+    const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*', 'access-control-expose-headers': '*' };
+    const json = (body, status = 200) => route.fulfill({ status, headers: Object.assign({ 'content-type': 'application/json' }, cors), body: JSON.stringify(body) });
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors, body: '' });
+    let body = {}; try { body = JSON.parse(req.postData() || '{}'); } catch (e) {}
+    if (p === '/auth/v1/token') return json(session());
+    if (p === '/auth/v1/logout') return json({});
+    if (p === '/auth/v1/user') return json(user);
+    if (p === '/rest/v1/members') return req.method() === 'GET' ? json(req.headers().accept?.includes('vnd.pgrst.object') ? meRow : [meRow]) : json([]);
+    if (p === '/rest/v1/events') {
+      const code = (u.searchParams.get('code') || '').replace('eq.', '');
+      const rows = server.held.map(c => server.events[c]);
+      if (code) { const e = server.held.includes(code) ? server.events[code] : null; return json(e ? { reset_at: e.reset_at } : null); }
+      return json(rows);
+    }
+    if (p === '/rest/v1/rpc/sync_pull') {
+      server.pulls.push(body.p_ev);
+      const e = server.held.includes(body.p_ev) ? server.events[body.p_ev] : null;
+      return json({ now: new Date().toISOString(), event: e && { reset_at: e.reset_at, title: e.title, org: e.org, event_date: e.event_date, place: e.place }, roster: null, apps: [], conduct: [], extra: [], members: e ? [meRow] : [], secrets: [], log: [] });
+    }
+    if (p === '/rest/v1/roster') return json(null);
+    if (p === '/rest/v1/log') return json([], req.method() === 'GET' ? 200 : 201);
+    if (p === '/functions/v1/admin-ops') {
+      server.calls.push(body);
+      if (body.action === 'create_event') {
+        if (server.events[body.code]) return json({ ok: false, error: 'code_exists', message: '이미 있는 공고 코드예요. 다른 코드로 정해 주세요' });
+        server.events[body.code] = { code: body.code, title: body.title, org: body.org, event_date: body.date, place: body.place || null, reset_at: new Date().toISOString() };
+        server.held.push(body.code); return json({ ok: true, code: body.code });
+      }
+      if (body.action === 'update_event') { const e = server.events[body.event_code]; Object.assign(e, { title: body.title, org: body.org, event_date: body.date, place: body.place || null }); return json({ ok: true }); }
+      if (body.action === 'delete_event') { delete server.events[body.event_code]; server.held = server.held.filter(c => c !== body.event_code); return json({ ok: true }); }
+      return json({ ok: false, error: 'bad_action', message: '알 수 없는 요청이에요' });
+    }
+    return json([]);
+  });
+  const M = watch(await ctx2.newPage(), 'sb-master');
+  await M.setViewportSize({ width: 1440, height: 900 });
+
+  await step('로그인 → 기본 공고(KFI26) 화면', async () => {
+    await M.goto(`${BASE}/beta-master.html?t=10:00`);
+    await M.waitForSelector('#lg-id');
+    await M.fill('#lg-id', 'master@example.com'); await M.fill('#lg-pw', 'pw-not-checked-1');
+    await M.click('[data-act="login"]');
+    await waitCode(M, 'KFI26');
+    assert(server.pulls.includes('KFI26'), 'KFI26 동기화 요청이 없어요');
+  });
+
+  await step('새 공고 추가 → 다시 로그인하지 않고 새 공고로 이동 · 그 공고 코드로 동기화', async () => {
+    await M.click('#nav .nav-job'); await M.click('[data-act="evNew"]'); await M.waitForSelector('#ev-c');
+    await fillEvent(M, { title: '2027년 가짜서버 채용 면접', org: '가짜기관', date: '2027-05-06', code: 'NEW27', place: '2층 대회의실' });
+    await M.click('[data-act="evSave"]');
+    await waitCode(M, 'NEW27');
+    const c = server.calls.find(x => x.action === 'create_event');
+    assert(c && c.code === 'NEW27' && c.date === '2027.05.06' && c.title === '2027년 가짜서버 채용 면접' && c.place === '2층 대회의실', JSON.stringify(c));
+    await M.waitForFunction(() => SYNC.state === 'poll' || SYNC.state === 'live', null, { timeout: 8000 });
+    assert(server.pulls.includes('NEW27'), 'NEW27 동기화 요청이 없어요');
+    const st = await M.evaluate(() => ({ nav: document.querySelector('#nav .nav-job').innerText, me: STORE.auth.me && STORE.auth.me.name, key: STORE_KEY, next: document.querySelector('.modal') ? 'modal' : '' }));
+    assert(st.nav.includes('2027년 가짜서버 채용 면접') && st.nav.includes('2027.05.06(목)') && st.me === '김마스터' && st.key.includes(':NEW27:'), JSON.stringify(st));
+    await shot(M, 'events-online-new.png');
+  });
+
+  await step('운영자 초대·초기화 요청에 지금 공고 코드가 실려요', async () => {
+    const r = await M.evaluate(() => STORE.admin.createOp({ name: '이현장', role: '접수', phone: '' }));
+    const c = server.calls.filter(x => x.action === 'create_op').pop();
+    assert(c && c.event_code === 'NEW27' && r.ok === false, JSON.stringify([c, r]));
+    assert(await M.evaluate(() => `${CONFIG.code}-S01` === 'NEW27-S01'), '운영자 아이디 앞부분');
+  });
+
+  await step('다른 마스터가 고친 공고 정보가 다음 동기화 때 반영돼요', async () => {
+    server.events.NEW27.title = '2027년 가짜서버 채용 면접 (변경)';
+    await M.evaluate(() => STORE.pull(true));
+    await M.waitForFunction(() => document.querySelector('#nav .nav-job').innerText.includes('(변경)'), null, { timeout: 8000 });
+  });
+
+  await step('공고 삭제 → 계정이 속한 공고(KFI26)로 돌아옴', async () => {
+    await M.click('[data-act="page"][data-p="admin"]');
+    await M.click('[data-act="evDel"]'); await M.fill('#ed-c', '공고 삭제'); await M.click('[data-act="evDelDo"]');
+    await waitCode(M, 'KFI26');
+    const c = server.calls.find(x => x.action === 'delete_event');
+    assert(c && c.event_code === 'NEW27' && !server.events.NEW27, JSON.stringify(c));
+    assert(await M.evaluate(() => !evAll().NEW27 && !document.querySelector('[data-act="evDel"]')), '목록에 남아 있어요');
+  });
+
+  await step('맡지 않은 공고 주소(?ev=)로 열면 내 공고로 돌아와요', async () => {
+    await M.goto(`${BASE}/beta-master.html?ev=OTHER9&t=10:00`);
+    await waitCode(M, 'KFI26');
+    assert(!/ev=/.test(new URL(M.url()).search), M.url());
+  });
+
+  await step('운영자 화면: 다른 공고의 초대 링크(#id=NEW28-S01)를 열면 그 공고로 옮겨 가요', async () => {
+    const O = watch(await ctx2.newPage(), 'sb-operator');
+    await O.setViewportSize({ width: 390, height: 844 });
+    await O.goto(`${BASE}/beta-operator.html?t=10:00#id=NEW28-S01`);
+    await O.waitForFunction(() => typeof CONFIG !== 'undefined' && CONFIG.code === 'NEW28' && !!document.querySelector('#lg-id'), null, { timeout: 8000 });
+    assert(await O.inputValue('#lg-id') === 'NEW28-S01' && /#id=NEW28-S01/.test(O.url()), O.url());
+    await O.close();
+  });
+  await ctx2.close();
+
+  await step('콘솔·페이지 오류 없음', async () => { assert(!errors.length, errors.join('\n')); });
+} catch (e) { /* step 이 이미 출력 */ }
+finally {
+  if (errors.length) console.log('  page/console errors:\n    ' + errors.join('\n    '));
+  console.log(`\nEVENTS E2E: ${passed} 통과 · ${failed} 실패 · 스크린숏 ${SHOTS_DIR}`);
+  await browser.close(); await srv.close();
+  process.exit(failed ? 1 : 0);
+}

@@ -45,6 +45,29 @@ trigger functions `touch_updated_at`, `block_signup`, `strip_signup_nonce`.
 **Active member** of event `ev` = has a `members` row for `ev`, `disabled = false` and `must_change = false`.
 **Active master** = active member with `kind = 'master'`.
 
+## Multiple events (공고) — migration `20261130100000_multi_event.sql`
+
+Masters add events from the master screen (no seed / code change needed).
+
+- `events.place` — interview place.
+- `public.event_masters (event_code, user_id)` — events a master holds **in addition to** its home event
+  (`members.event_code`). RLS: select own rows / rows of events the caller masters; no client writes
+  (only `admin-ops` with the service role).
+- `private.is_member(ev)` / `private.is_master(ev)` — home event **or** an `event_masters` row
+  (masters only). Operators still belong to exactly one event.
+- `sync_pull` — `event` now also carries `title, org, event_date, place`; `members` also includes
+  masters holding the event whose home is another event (so the client finds its own row).
+- `admin-ops` — every admin action takes `event_code` (the event open in the caller's screen, default:
+  home event) and checks the caller holds it. New actions:
+  `create_event {code,title,org,date,place}` (code `^[A-Z][A-Z0-9]{1,11}$`; `TEST…` codes only for
+  masters whose home is a `TEST…` event; the creator and all masters of the creator's home event get
+  an `event_masters` row), `update_event {event_code,title,org,date,place}`,
+  `delete_event {event_code}` (purge + delete the event; refused for any master's home event).
+
+Deploy order: migration first, then the `admin-ops` function, then the static site. Each step is
+backward compatible with the previous client/server (existing events behave exactly as before).
+Not yet covered by `tests/rls_matrix.sql` / `tests/api_e2e.mjs` — extend them after applying.
+
 ## RLS / grants
 
 RLS is on for every public table. `anon` and `authenticated` lose every table/sequence privilege; only these are granted to `authenticated`:

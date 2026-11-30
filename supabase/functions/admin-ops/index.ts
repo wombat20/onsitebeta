@@ -53,6 +53,13 @@ const MSG: Record<string, string> = {
   bad_token: '부트스트랩 토큰이 올바르지 않거나 이미 사용되었어요',
   no_event: '행사를 찾을 수 없어요',
   exists: '이미 등록된 계정이에요',
+  forbidden_event: '이 공고를 맡은 마스터만 할 수 있어요',
+  bad_code: '공고 코드는 영문 대문자로 시작하는 대문자·숫자 2~12자로 정해 주세요',
+  code_exists: '이미 있는 공고 코드예요. 다른 코드로 정해 주세요',
+  bad_title: '공고명을 입력해 주세요 (120자까지)',
+  bad_date: '면접일을 골라 주세요',
+  too_many_events: '공고가 너무 많아요. 지난 공고를 지운 뒤 다시 만들어 주세요',
+  home_event: '계정이 속한 공고는 지울 수 없어요',
   server: '서버 오류가 발생했어요. 잠시 후 다시 시도해 주세요',
 };
 
@@ -156,15 +163,46 @@ function requireActiveMaster(me: Member): void {
   if (me.must_change) bail('must_change');
 }
 
-async function findTarget(me: Member, rawId: unknown): Promise<Member> {
+// ------------------------------------------------------------------ events (공고)
+const EV_CODE_RE = /^[A-Z][A-Z0-9]{1,11}$/;
+const EV_DATE_RE = /^\d{4}\.(0[1-9]|1[0-2])\.(0[1-9]|[12]\d|3[01])$/;
+const MAX_EVENTS = 100;
+
+// Does this master hold event ev? (home event, or an event_masters row)
+async function holdsEvent(uid: string, home: string, ev: string): Promise<boolean> {
+  if (ev === home) return true;
+  const row = check(
+    await admin.from('event_masters').select('event_code').eq('event_code', ev).eq('user_id', uid).maybeSingle(),
+    'holdsEvent',
+  );
+  return !!row;
+}
+
+// The event an admin action applies to: body.event_code (the event open in the caller's screen),
+// defaulting to the caller's home event (older clients send none). The caller must be an active
+// master holding that event.
+async function resolveEvent(me: Member, body: Result): Promise<string> {
+  requireActiveMaster(me);
+  const ev = str(body.event_code).trim() || me.event_code;
+  if (ev.length > 40) bail('bad_request');
+  if (!(await holdsEvent(me.user_id, me.event_code, ev))) bail('forbidden_event');
+  return ev;
+}
+
+// Target account inside event ev: an operator of ev, or a master holding ev.
+async function findTarget(ev: string, rawId: unknown): Promise<Member> {
   const id = str(rawId).trim();
   if (!id) bail('bad_request');
-  let q = admin.from('members').select('*').eq('event_code', me.event_code);
+  let q = admin.from('members').select('*');
   if (UUID_RE.test(id)) q = q.eq('user_id', id.toLowerCase());
   else q = q.in('login_id', Array.from(new Set([id, id.toUpperCase(), id.toLowerCase()])));
   const rows = check(await q.limit(2), 'findTarget') as Member[];
   if (!rows || rows.length !== 1) bail('not_found');
-  return rows[0];
+  const t = rows[0];
+  if (t.event_code !== ev) {
+    if (t.kind !== 'master' || !(await holdsEvent(t.user_id, t.event_code, ev))) bail('not_found');
+  }
+  return t;
 }
 
 async function killSessions(uid: string): Promise<void> {
@@ -185,13 +223,12 @@ async function createAuthUser(email: string, password: string, appMeta: Result, 
 
 // ------------------------------------------------------------------ actions
 async function createOp(me: Member, body: Result): Promise<Result> {
-  requireActiveMaster(me);
+  const ev = await resolveEvent(me, body);
   const name = str(body.name).trim().slice(0, 40);
   if (!name) bail('bad_name');
   const role = str(body.role);
   if (!ROLES.includes(role)) bail('bad_role');
   const phone = str(body.phone).trim().slice(0, 40) || null;
-  const ev = me.event_code;
   const prefix = ev + '-S';
 
   const existing = check(
@@ -238,8 +275,7 @@ async function createOp(me: Member, body: Result): Promise<Result> {
 }
 
 async function resetOp(me: Member, body: Result): Promise<Result> {
-  requireActiveMaster(me);
-  const t = await findTarget(me, body.id);
+  const t = await findTarget(await resolveEvent(me, body), body.id);
   if (t.user_id === me.user_id) bail('self');
   const temp = genPw();
   // 1) RLS lock-out first (must_change = true makes is_member() false for live access tokens)
@@ -254,10 +290,10 @@ async function resetOp(me: Member, body: Result): Promise<Result> {
 }
 
 async function setDisabled(me: Member, body: Result): Promise<Result> {
-  requireActiveMaster(me);
+  const ev = await resolveEvent(me, body);
   if (typeof body.disabled !== 'boolean') bail('bad_request');
   const disabled = body.disabled as boolean;
-  const t = await findTarget(me, body.id);
+  const t = await findTarget(ev, body.id);
   if (t.user_id === me.user_id) bail('self');
   check(await admin.from('members').update({ disabled }).eq('user_id', t.user_id), 'set_disabled.members');
   const { error } = await admin.auth.admin.updateUserById(t.user_id, { ban_duration: disabled ? BAN_FOREVER : 'none' });
@@ -267,8 +303,7 @@ async function setDisabled(me: Member, body: Result): Promise<Result> {
 }
 
 async function deleteOp(me: Member, body: Result): Promise<Result> {
-  requireActiveMaster(me);
-  const t = await findTarget(me, body.id);
+  const t = await findTarget(await resolveEvent(me, body), body.id);
   if (t.kind !== 'operator') bail('not_operator');
   const { error } = await admin.auth.admin.deleteUser(t.user_id); // cascades members, op_secrets
   if (error) { console.error('delete_op deleteUser', authErrCode(error), error.message); throw error; }
@@ -276,8 +311,7 @@ async function deleteOp(me: Member, body: Result): Promise<Result> {
 }
 
 async function setRole(me: Member, body: Result): Promise<Result> {
-  requireActiveMaster(me);
-  const t = await findTarget(me, body.id);
+  const t = await findTarget(await resolveEvent(me, body), body.id);
   if (t.kind !== 'operator') bail('not_operator');
   const patch: Result = {};
   if (body.role !== undefined) {
@@ -340,15 +374,17 @@ async function changePassword(me: Member, email: string, callerToken: string, bo
   return ok();
 }
 
-async function resetEvent(me: Member): Promise<Result> {
-  requireActiveMaster(me);
-  check(await admin.rpc('admin_reset_event', { p_ev: me.event_code }), 'reset_event');
+async function resetEvent(me: Member, body: Result): Promise<Result> {
+  const ev = await resolveEvent(me, body);
+  check(await admin.rpc('admin_reset_event', { p_ev: ev }), 'reset_event');
   return ok();
 }
 
-async function purgeEvent(me: Member): Promise<Result> {
-  requireActiveMaster(me);
-  const ev = me.event_code;
+async function purgeEvent(me: Member, body: Result): Promise<Result> {
+  return await purgeEventData(await resolveEvent(me, body));
+}
+
+async function purgeEventData(ev: string): Promise<Result> {
   check(await admin.rpc('admin_purge_event_data', { p_ev: ev, p_v: Date.now() }), 'purge_event.data');
 
   const uids = new Set<string>();
@@ -373,6 +409,74 @@ async function purgeEvent(me: Member): Promise<Result> {
   // in case an auth delete failed, never leave an operator row behind
   await admin.from('members').delete().eq('event_code', ev).eq('kind', 'operator');
   return ok({ deleted_operators: deleted });
+}
+
+// ---- 공고 추가·수정·삭제
+function eventFields(body: Result): { title: string; org: string | null; event_date: string; place: string | null } {
+  const title = str(body.title).trim();
+  if (!title || title.length > 120) bail('bad_title');
+  const date = str(body.date).trim();
+  if (!EV_DATE_RE.test(date)) bail('bad_date');
+  return {
+    title,
+    org: str(body.org).trim().slice(0, 60) || null,
+    event_date: date,
+    place: str(body.place).trim().slice(0, 80) || null,
+  };
+}
+
+// New event (공고). The creator and every master sharing the creator's home event hold it.
+// TEST… codes are the automated-test namespace: only a master whose home event is TEST… may
+// create them, and such a master may create nothing else.
+async function createEvent(me: Member, body: Result): Promise<Result> {
+  requireActiveMaster(me);
+  const code = str(body.code).trim();
+  if (!EV_CODE_RE.test(code)) bail('bad_code');
+  if (code.startsWith('TEST') !== me.event_code.startsWith('TEST')) bail('bad_code');
+  const fields = eventFields(body);
+
+  const held = check(await admin.from('event_masters').select('event_code').eq('user_id', me.user_id), 'create_event.count') as unknown[];
+  if ((held || []).length >= MAX_EVENTS) bail('too_many_events');
+
+  const { error: eErr } = await admin.from('events').insert({ code, ...fields });
+  if (eErr) {
+    // deno-lint-ignore no-explicit-any
+    if ((eErr as any).code === '23505') bail('code_exists');
+    console.error('create_event events', JSON.stringify(eErr));
+    throw eErr;
+  }
+  const masters = check(
+    await admin.from('members').select('user_id').eq('event_code', me.event_code).eq('kind', 'master'),
+    'create_event.masters',
+  ) as { user_id: string }[];
+  const uids = new Set<string>([me.user_id, ...(masters || []).map((m) => m.user_id)]);
+  const { error: mErr } = await admin.from('event_masters').insert(Array.from(uids).map((user_id) => ({ event_code: code, user_id })));
+  if (mErr) {
+    await admin.from('events').delete().eq('code', code); // nobody could open it: undo
+    console.error('create_event event_masters', JSON.stringify(mErr));
+    throw mErr;
+  }
+  return ok({ code });
+}
+
+async function updateEvent(me: Member, body: Result): Promise<Result> {
+  const ev = await resolveEvent(me, body);
+  check(await admin.from('events').update(eventFields(body)).eq('code', ev), 'update_event');
+  return ok({ code: ev });
+}
+
+// Delete a whole event: its data, operator accounts, and the event itself.
+// A master's home event cannot be deleted (members.event_code cascades).
+async function deleteEvent(me: Member, body: Result): Promise<Result> {
+  const ev = await resolveEvent(me, body);
+  const homes = check(
+    await admin.from('members').select('user_id').eq('event_code', ev).eq('kind', 'master').limit(1),
+    'delete_event.homes',
+  ) as unknown[];
+  if (ev === me.event_code || (homes || []).length) bail('home_event');
+  await purgeEventData(ev);
+  check(await admin.from('events').delete().eq('code', ev), 'delete_event'); // cascades roster, event_masters
+  return ok({ code: ev });
 }
 
 async function bootstrap(body: Result): Promise<Result> {
@@ -452,8 +556,11 @@ Deno.serve(async (req: Request) => {
       case 'delete_op': res = await deleteOp(me, body); break;
       case 'set_role': res = await setRole(me, body); break;
       case 'change_password': res = await changePassword(me, user.email || '', token, body); break;
-      case 'reset_event': res = await resetEvent(me); break;
-      case 'purge_event': res = await purgeEvent(me); break;
+      case 'reset_event': res = await resetEvent(me, body); break;
+      case 'purge_event': res = await purgeEvent(me, body); break;
+      case 'create_event': res = await createEvent(me, body); break;
+      case 'update_event': res = await updateEvent(me, body); break;
+      case 'delete_event': res = await deleteEvent(me, body); break;
       default: res = fail('bad_action');
     }
     return json(res, 200, cors);

@@ -16,7 +16,7 @@
 ## 한 번에
 
 ```sh
-node tests/run-local.mjs        # static-check → parser-check → golden-check → e2e-local
+node tests/run-local.mjs        # static-check → parser-check → golden-check → e2e-local → e2e-events
 ```
 
 ## 하나씩
@@ -26,6 +26,7 @@ node tests/static-check.mjs     # node --check (js/*.js · 인라인 <script>) �
 node tests/parser-check.mjs     # 시간표 파서: 빈 조구분(셀 병합 → CSV) 채우기 · 같은 면접실 시간 겹침 경고
 node tests/golden-check.mjs     # 새 엔진 계산 == tests/golden/golden.json (마스터·운영자 둘 다)
 node tests/e2e-local.mjs        # 로컬 모드 화면 흐름 (마스터 ↔ 운영자 · 시간표 링크)
+node tests/e2e-events.mjs       # 공고 추가·전환·수정·삭제 (로컬 모드 + 가짜 서버로 온라인 흐름)
 ```
 
 ### static-check.mjs
@@ -64,6 +65,13 @@ node tests/e2e-local.mjs        # 로컬 모드 화면 흐름 (마스터 ↔ 운
 15. 콘솔·페이지 오류 0건
 
 스크린숏: `master-monitor.png` `master-admin.png` `master-broken-modal.png` `operator-empty.png` `operator-board.png` `operator-list.png` `operatorB-from-link.png`
+
+### e2e-events.mjs (headless chromium)
+- 로컬 모드: 새 공고 추가 → 그 공고로 이동(빈 상태) → 같은 코드 거부 → 정보 수정 → 운영자 화면도 같은 공고 → 전환해도 공고별 데이터 유지 → 삭제(확인 문구 필요)
+- 온라인 모드: **실제 Supabase 로는 보내지 않아요.** 서버 요청을 모두 가로채 가짜 응답으로 답해요.
+  로그인 → 새 공고 추가(`admin-ops` `create_event`) → 다시 로그인하지 않고 새 공고로 이동 → 그 공고 코드로 `sync_pull` → 관리 요청에 `event_code` 포함
+  → 서버에서 바뀐 공고 정보 반영 → 공고 삭제 → 맡지 않은 `?ev=` 주소는 내 공고로 복귀 → 운영자 초대 링크(`#id=NEW28-S01`)가 그 공고로 이동
+- 실제 서버의 권한(RLS·`event_masters`)은 이 테스트로 확인되지 않아요. 마이그레이션 `20261130100000_multi_event.sql` 을 반영한 뒤 `supabase/tests/` 로 확인하세요.
 
 ## 픽스처
 

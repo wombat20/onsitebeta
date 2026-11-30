@@ -148,6 +148,8 @@ function blankApp(){return{status:'',device:'',inR:false,outR:false,fee:false,de
 const J={name:CONFIG.title,org:CONFIG.org,ready:false,v:0,file:'',labels:{},roster:[],byNo:{},apps:{},arrive:{},sched:{rooms:[]},all:[],days:[''],day:''};
 EV_READY=true;
 let CONDUCT_BASE=[];
+let CONDUCT_NOS={};   // 행동 강령 id → 그 면접의 지원자들
+const conductExtra=()=>Array.isArray(J.labels&&J.labels._conduct)?J.labels._conduct:[];
 const shortField=f=>{const p=String(f||'').split('_');return p[p.length-1]||f||'';};
 const stepLabel=(k,room)=>((J.labels[k]||{})[room])||STEP_LABEL[k];
 function rosterRows(r){if(!r||!r.rows)return[];const rows=Array.isArray(r.rows)?r.rows:Object.keys(r.rows).sort((a,b)=>a-b).map(k=>r.rows[k]);return rows.filter(Boolean);}
@@ -161,8 +163,15 @@ function dayDate(i){const d=String(CONFIG.date||'').match(/^(\d{4})\.(\d{2})\.(\
 /* 오늘이 몇 번째 일차인가요 (0부터 · 면접 기간 밖이면 -1) */
 function todayDayIdx(){const t=todayStr();for(let i=0;i<J.days.length;i++)if(dayDate(i)===t)return i;return -1;}
 function dayLabel(d){const i=J.days.indexOf(d);const dt=i>=0?dayDate(i):'';return (d||'일차 없음')+(dt?` ${+dt.slice(5,7)}.${+dt.slice(8)}(${evDow(dt)})`:'');}
-/* 고른 일차 기준의 '지금' · 오늘보다 앞선 일차는 모두 지난 것으로, 뒤 일차는 아직 시작 전으로 봐요 (면접 기간 밖이면 시계 그대로 = 테스트) */
-function viewNow(){if(!multiDay())return nowMin();const t=todayDayIdx(),i=J.days.indexOf(J.day);if(t<0||i===t)return nowMin();return i<t?24*60+1:-1;}
+/* 화면에서 쓰는 '지금' · 면접일(고른 일차의 날짜)보다 전이면 아직 시작 전(-1), 지났으면 모두 끝난 것으로 봐요
+   → 면접 전날에 행동 강령이 '미완료'로 뜨거나 면접이 '진행 중'으로 보이지 않아요 */
+function viewNow(){
+  if(FIXED!=null)return nowMin();   // 테스트용 고정 시각(?t=)이면 날짜와 상관없이 그 시각
+  const t=todayStr();
+  if(multiDay()){const d=dayDate(Math.max(0,J.days.indexOf(J.day)));if(!d)return nowMin();return t<d?-1:t>d?24*60+1:nowMin();}
+  if(!CONFIG.date)return nowMin();
+  return t<CONFIG.date?-1:t>(CONFIG.dateEnd||CONFIG.date)?24*60+1:nowMin();   // 면접일 전에는 아무것도 '지남·미완료'로 보지 않아요
+}
 function useDay(d){DAY_PICK=d;buildJ();if(typeof applyDB==='function')applyDB();}
 function setDay(d){try{sessionStorage.setItem(dayStoreKey(),d);}catch(e){}useDay(d);}
 /* 모든 일차를 차례로 계산해요 (내보내기용) · 끝나면 보던 일차로 돌아와요 */
@@ -186,11 +195,12 @@ function buildJ(){
       members:[],ps:T(r.start),pe:T(r.end),steps:{prepMove:r.prepMove,prepStart:r.prepStart,roomMove:r.roomMove},field:r.field});
     it.members.push(r.no);});
   J.sched.rooms=Object.values(rooms).sort((a,b)=>natCmp(a.name,b.name)).map(rm=>({name:rm.name,items:Object.values(rm.items).sort((a,b)=>a.ps-b.ps||natCmp(a.label,b.label))}));
-  CONDUCT_BASE=[];
+  CONDUCT_BASE=[];CONDUCT_NOS={};
   if(J.ready&&J.roster.length){
-    const first=Math.min(...J.roster.map(r=>T(J.arrive[r.no])));
-    CONDUCT_BASE.push({id:multi?'c-open-'+hash(J.day).toString(36):'c-open',t:HM(first-10),txt:'지원자 접수 시작 · 신분증 확인',who:'접수'});
+    /* 시간표 엑셀의 '행동강령' 시트에서 가져온 항목 (위원 집결·교체·문항 교체처럼 이 공고에만 있는 일) */
+    conductExtra().forEach(c=>{if(multi&&c.day&&c.day!==J.day)return;CONDUCT_BASE.push({id:'ct-'+hash((c.day||'')+'|'+c.t+'|'+c.txt).toString(36),t:c.t,txt:c.txt,who:c.who||'상주'});});
     J.sched.rooms.forEach(rm=>rm.items.forEach(it=>{
+      ['pm','rm','out'].forEach(k=>{CONDUCT_NOS[`c-${it.id}-${k}`]=it.members;});   // 그 면접의 지원자가 모두 결시면 자동 완료
       if(it.steps.prepMove)CONDUCT_BASE.push({id:`c-${it.id}-pm`,t:it.steps.prepMove,txt:`${rm.name} · ${it.label} ${stepLabel('prepMove',rm.name)} 안내`.replace('안내 안내','안내'),who:'인솔'});
       if(it.steps.roomMove)CONDUCT_BASE.push({id:`c-${it.id}-rm`,t:it.steps.roomMove,txt:`${rm.name} · ${it.label} 면접실 이동 안내`,who:'인솔'});
       CONDUCT_BASE.push({id:`c-${it.id}-out`,t:HM(it.pe),txt:`${rm.name} · ${it.label} 퇴실 안내 · 전자기기 반환`,who:'접수'});
@@ -288,6 +298,20 @@ function parseTimetable(table){
   const allT=rows.flatMap(r=>[T(r.arrive),T(r.end)]);
   return{rows,errors,warns,labels,stats:{n:rows.length,rooms,from:rows.length?HM(Math.min(...allT)):'',to:rows.length?HM(Math.max(...allT)):''}};
 }
+/* 엑셀의 '행동강령' 시트 → [{t,txt,who,day}] · 머리글: 시각(또는 시간) · 내용 · 담당(선택) · 일차(선택) */
+function parseConduct(table){
+  const norm=h=>String(h??'').replace(/\s+/g,'');const errors=[];
+  let hi=-1;for(let i=0;i<Math.min(table.length,10);i++){const r=(table[i]||[]).map(norm);if(r.some(c=>/^(시각|시간)/.test(c))&&r.some(c=>/^(내용|할일)/.test(c))){hi=i;break;}}
+  if(hi<0)return{items:[],errors:['행동강령 시트에서 머리글(시각, 내용)을 찾지 못했어요']};
+  const head=table[hi].map(norm);const col=re=>head.findIndex(h=>re.test(h));
+  const ci={t:col(/^(시각|시간)/),txt:col(/^(내용|할일)/),who:col(/^담당/),day:col(/^일차/)};const items=[];
+  for(let i=hi+1;i<table.length;i++){const c=table[i]||[];const g=k=>ci[k]<0?'':c[ci[k]];const txt=String(g('txt')??'').trim();
+    if(!txt&&(g('t')==null||g('t')===''))continue;
+    const t=toHM(g('t'));if(!t){errors.push(`행동강령 ${i+1}행 · 시각 형식 오류 (${String(g('t')).slice(0,12)})`);continue;}
+    if(!txt){errors.push(`행동강령 ${i+1}행 · 내용 없음`);continue;}
+    items.push({t,txt:txt.slice(0,120),who:String(g('who')??'').trim().slice(0,20)||'상주',day:String(g('day')??'').trim()});}
+  return{items,errors};
+}
 function parseCSV(text){
   const rows=[];let row=[],cell='',q=false;
   for(let i=0;i<text.length;i++){const c=text[i];
@@ -338,7 +362,10 @@ const INO=no=>(J.byNo[no]||{})['ino']||no;
 /* ---------- 행동 강령 ---------- */
 function conductList(){
   const extra=Object.entries(DB.extra||{}).map(([id,c])=>Object.assign({id,extra:true},c)).filter(c=>!c.day||!multiDay()||c.day===J.day);   // 직접 추가한 항목은 추가한 일차에만
-  return CONDUCT_BASE.concat(extra).map(c=>{const d=(DB.conduct||{})[c.id];return Object.assign({},c,{done:!!(d&&d.done),at:d&&d.at,by:d&&d.by});})
+  return CONDUCT_BASE.concat(extra).map(c=>{const d=(DB.conduct||{})[c.id];
+      /* 그 면접의 지원자가 모두 결시(불참)면 할 일이 없으니 자동으로 완료 처리해요 */
+      const nos=CONDUCT_NOS[c.id];if(!(d&&d.done)&&nos&&nos.length&&nos.every(no=>A(no).status==='불참'))return Object.assign({},c,{done:true,at:'',by:'결시 자동',auto:true});
+      return Object.assign({},c,{done:!!(d&&d.done),at:d&&d.at,by:d&&d.by});})
     .sort((a,b)=>T(a.t)-T(b.t));
 }
 function lateConduct(now){return conductList().filter(c=>!c.done&&T(c.t)<now);}

@@ -173,6 +173,24 @@ try {
     await m.evaluate(r => { dbSet('apps/2026-0001', null); dbSet('roster', r); }, keep);
   });
 
+  await step('행동 강령: 접수 시작 자동 항목 없음 · 면접일 전에는 미완료로 안 뜸 · 전원 결시면 자동 완료 · 엑셀 행동강령 시트', async () => {
+    // 지금 명단: B1조(P1 불참·P2·P3) · B2조(P4) · B3조(P5) · 면접일 2027.03.09 (오늘보다 뒤)
+    let st = await m.evaluate(() => { const k = FIXED; FIXED = null; const v = viewNow(); const late = lateConduct(v).length; FIXED = k;
+      return { v, late, open: conductList().some(c => /접수 시작/.test(c.txt)), n: conductList().length }; });
+    assert(st.v === -1 && st.late === 0 && !st.open && st.n === 4, '면접일 전(조 3개의 퇴실 안내 + 직접 추가 1건): ' + JSON.stringify(st));
+    st = await m.evaluate(() => { setApp('P4', { status: '불참' }, 't', ''); const L = conductList(); const b2 = L.find(c => /B2조/.test(c.txt)), b1 = L.find(c => /B1조/.test(c.txt)); return { b2: [b2.done, b2.by], b1: b1.done, late: lateConduct(24 * 60).map(c => c.txt) }; });
+    assert(st.b2[0] === true && st.b2[1] === '결시 자동' && st.b1 === false && !st.late.some(t => /B2조/.test(t)), '전원 결시 조는 자동 완료(일부 결시 조는 그대로): ' + JSON.stringify(st));
+    await m.evaluate(() => { setApp('P4', { status: '' }, 't', ''); });
+    const cd = await m.evaluate(t => parseConduct(t), [['시각', '내용', '담당'], ['09:00', '면접위원 집결 · 도착 확인', ''], ['10:50', '면접위원 교체', '예슬'], ['', '', ''], ['25:99', '잘못된 시각', '']]);
+    assert(cd.items.length === 2 && cd.items[0].who === '상주' && cd.items[1].who === '예슬' && cd.errors.length === 1, JSON.stringify(cd));
+    await m.evaluate(items => { const r = Object.assign({}, DB.roster, { v: Date.now(), labels: { _conduct: items } }); dbSet('roster', r); }, cd.items);
+    st = await m.evaluate(() => conductList().map(c => c.t + ' ' + c.txt + ' ' + c.who));
+    assert(st.length === 6 && st[0] === '09:00 면접위원 집결 · 도착 확인 상주' && st.some(x => x === '10:50 면접위원 교체 예슬'), '시트 항목이 행동 강령에: ' + JSON.stringify(st));
+    await m.evaluate(() => { const id = conductList()[0].id; dbSet('conduct/' + id, { done: true, at: '09:01', by: 't' }); });
+    assert(await m.evaluate(() => conductList()[0].done === true), '시트 항목 체크');
+    await m.evaluate(() => { const r = Object.assign({}, DB.roster, { v: Date.now(), labels: {} }); dbSet('roster', r); });
+  });
+
   await step('항목 설정: 성별·면접비 켜고 끄기 · 직접 추가 항목(거주지) · 현장 운영에서 바로 열기', async () => {
     await m.click('[data-act="page"][data-p="monitor"]');
     const heads = () => m.locator('table.board thead th').allInnerTexts();

@@ -50,14 +50,15 @@ const natCmp=(a,b)=>String(a).localeCompare(String(b),'ko',{numeric:true});
 const QS=new URLSearchParams(location.search);
 const EV_APP=window.ONSITE_APP||'master';
 const EV_MODE=(QS.get('local')==='1'||!CONFIG.SB_URL)?'local':'sb';
-const EV_BUILTIN={code:CONFIG.code,title:CONFIG.title,org:CONFIG.org,date:CONFIG.date,place:CONFIG.place};
+const EV_BUILTIN={code:CONFIG.code,title:CONFIG.title,org:CONFIG.org,date:CONFIG.date,end:CONFIG.date,place:CONFIG.place};
 const EV_CODE_RE=/^[A-Z][A-Z0-9]{1,11}$/;        // 새 공고 코드: 영문 대문자로 시작 · 대문자·숫자 2~12자
 const EV_TEST_RE=/^TEST[A-Z0-9-]{0,20}$/;        // 자동 테스트용 코드
 const evValid=c=>typeof c==='string'&&(EV_CODE_RE.test(c)||EV_TEST_RE.test(c));
 const EV_LIST_KEY='onsitebeta:v2:events:'+EV_MODE;
 /* 로컬 모드는 같은 브라우저의 마스터·운영자 탭이 같은 공고를 봐요 · 온라인 모드는 화면별로 기억해요 */
 const EV_SEL_KEY='onsitebeta:v2:ev:'+(EV_MODE==='local'?'local':'sb:'+EV_APP);
-const evClean=e=>({code:String(e.code||''),title:String(e.title||'').trim(),org:String(e.org||'').trim(),date:String(e.date||'').trim(),place:String(e.place||'').trim()});
+/* date = 면접 시작일 · end = 면접 종료일 (하루짜리면 date 와 같아요 · 예전 자료처럼 비어 있으면 시작일로 봐요) */
+const evClean=e=>{const date=String(e.date||'').trim();let end=String(e.end||'').trim();if(!/^\d{4}\.\d{2}\.\d{2}$/.test(end)||end<date)end=date;return {code:String(e.code||''),title:String(e.title||'').trim(),org:String(e.org||'').trim(),date,end,place:String(e.place||'').trim()};};
 function evAll(){
   let m={};try{const v=JSON.parse(localStorage.getItem(EV_LIST_KEY)||'{}');if(v&&typeof v==='object'&&!Array.isArray(v))m=v;}catch(e){}
   const out={};Object.keys(m).forEach(k=>{if(evValid(k)&&m[k]&&typeof m[k]==='object')out[k]=evClean(Object.assign({},m[k],{code:k}));});
@@ -84,10 +85,17 @@ function evCheck(e,isNew){
   if(e.title.length>120)return '공고명은 120자까지 쓸 수 있어요';
   if((e.org||'').length>60)return '기관명은 60자까지 쓸 수 있어요';
   const d=(e.date||'').match(/^(\d{4})\.(\d{2})\.(\d{2})$/);
-  if(!d||+d[2]<1||+d[2]>12||+d[3]<1||+d[3]>31)return '면접일을 골라 주세요';
+  if(!d||+d[2]<1||+d[2]>12||+d[3]<1||+d[3]>31)return '면접 시작일을 골라 주세요';
+  if(e.end&&e.end!==e.date){const x=e.end.match(/^(\d{4})\.(\d{2})\.(\d{2})$/);
+    if(!x||+x[2]<1||+x[2]>12||+x[3]<1||+x[3]>31)return '면접 종료일을 골라 주세요';
+    if(e.end<e.date)return '면접 종료일이 시작일보다 빨라요';
+    if((new Date(+x[1],+x[2]-1,+x[3])-new Date(+d[1],+d[2]-1,+d[3]))/864e5>60)return '면접 기간은 60일까지 정할 수 있어요';}
   if((e.place||'').length>80)return '면접 장소는 80자까지 쓸 수 있어요';
   return '';
 }
+/* 면접 기간 표시 · 하루면 '2027.03.02', 여러 날이면 '2027.03.02 ~ 03.04' (dow=true 면 요일도) */
+function evRange(e,dow){const w=d=>dow&&evDow(d)?`(${evDow(d)})`:'';const a=e.date||'',b=e.end&&e.end>a?e.end:a;if(!a)return '';if(b===a)return a+w(a);
+  const short=b.slice(0,4)===a.slice(0,4)?b.slice(5):b;return `${a}${w(a)} ~ ${short}${w(b)}`;}
 /* 운영자 아이디(예: KFI27-S01)의 앞부분이 공고 코드예요 */
 function evForId(id){const m=String(id||'').trim().toUpperCase().match(/^([A-Z0-9][A-Z0-9-]*)-S\d+$/);return m&&evValid(m[1])?m[1]:'';}
 const evDow=date=>{const d=String(date||'').match(/^(\d{4})\.(\d{2})\.(\d{2})$/);return d?'일월화수목금토'[new Date(+d[1],+d[2]-1,+d[3]).getDay()]:'';};
@@ -105,9 +113,10 @@ let DATE_LABEL='';
 let EV_READY=false;   // 아래 J 가 만들어진 뒤부터 J 에도 반영해요
 function evApply(){
   const e=evGet(CONFIG.code)||EV_BUILTIN;const dow=evDow(e.date)||CONFIG.dow;
-  const changed=CONFIG.title!==e.title||CONFIG.org!==e.org||CONFIG.date!==e.date||CONFIG.place!==e.place;
-  CONFIG.title=e.title;CONFIG.org=e.org;CONFIG.date=e.date;CONFIG.place=e.place;CONFIG.dow=dow;
-  DATE_LABEL=`${CONFIG.date}(${CONFIG.dow})`;
+  const end=e.end&&e.end>e.date?e.end:e.date;
+  const changed=CONFIG.title!==e.title||CONFIG.org!==e.org||CONFIG.date!==e.date||CONFIG.dateEnd!==end||CONFIG.place!==e.place;
+  CONFIG.title=e.title;CONFIG.org=e.org;CONFIG.date=e.date;CONFIG.dateEnd=end;CONFIG.place=e.place;CONFIG.dow=dow;
+  DATE_LABEL=evRange(e,true);
   if(EV_READY){J.name=CONFIG.title;J.org=CONFIG.org;}
   return changed;
 }
@@ -124,7 +133,7 @@ let FIXED=(QS.get('t')&&/^\d{1,2}:\d{2}$/.test(QS.get('t')))?T(QS.get('t')):null
 function nowMin(){if(FIXED!=null)return FIXED;const d=new Date();return d.getHours()*60+d.getMinutes();}
 function shiftClock(d){if(FIXED==null)return;FIXED=Math.max(T('07:00'),Math.min(T('20:00'),FIXED+d));}
 function todayStr(){const d=new Date();return `${d.getFullYear()}.${pad(d.getMonth()+1)}.${pad(d.getDate())}`;}
-const isEventDay=()=>todayStr()===CONFIG.date;
+const isEventDay=()=>{const t=todayStr();return t>=CONFIG.date&&t<=(CONFIG.dateEnd||CONFIG.date);};   // 면접 기간(시작일~종료일) 안인가요
 function stamp(){const d=new Date();return `${pad(d.getMonth()+1)}.${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;}
 
 /* =====================================================================

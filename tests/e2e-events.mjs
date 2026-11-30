@@ -37,6 +37,7 @@ async function fillEvent(page, e) {
   await page.fill('#ev-t', e.title);
   if (e.org != null) await page.fill('#ev-o', e.org);
   if (e.date) await page.fill('#ev-d', e.date);
+  if (e.end) await page.fill('#ev-e', e.end);
     if (e.place != null) await page.fill('#ev-p', e.place);
 }
 
@@ -77,12 +78,14 @@ try {
     await m.waitForSelector('#ev-t');
     await m.click('[data-act="evSave"]');                       // 빈 채로 저장 → 안내
     await m.waitForSelector('#ev-err', { state: 'visible' });
-    await fillEvent(m, { title: '2027년 테스트기관 채용 면접', org: '테스트기관', date: '2027-03-02', place: '본관 3층' });
+    await fillEvent(m, { title: '2027년 테스트기관 채용 면접', org: '테스트기관', date: '2027-03-02', end: '2027-03-04', place: '본관 3층' });
     await shot(m, 'events-new.png');
     await m.click('[data-act="evSave"]');
     await waitCode(m, 'E270302');
     const t = await navText(m);
-    assert(t.includes('2027년 테스트기관 채용 면접') && t.includes('테스트기관') && t.includes('2027.03.02'), t);
+    assert(t.includes('2027년 테스트기관 채용 면접') && t.includes('테스트기관') && t.includes('2027.03.02 ~ 03.04'), t);
+    const rg = await m.evaluate(() => [CONFIG.dateEnd, DATE_LABEL, evCheck({ code: 'AB', title: 'a', date: '2027.03.02', end: '2027.03.01' }, true), evRange({ date: '2027.12.30', end: '2028.01.02' }), evClean({ code: 'AB', date: '2027.03.02' }).end]);
+    assert(rg[0] === '2027.03.04' && rg[1] === '2027.03.02(화) ~ 03.04(목)' && /빨라요/.test(rg[2]) && rg[3] === '2027.12.30 ~ 2028.01.02' && rg[4] === '2027.03.02', JSON.stringify(rg));
     const st = await m.evaluate(() => ({ ready: J.ready, extra: Object.keys(DB.extra || {}).length, key: STORE_KEY, url: location.search, place: CONFIG.place, page: S.page, view: S.view }));
     assert(st.page === 'sched' && st.view === 'job' && !st.ready && st.extra === 0 && st.key.includes(':E270302:') && !/ev=/.test(st.url) && st.place === '본관 3층', JSON.stringify(st));
     return st.key;
@@ -145,12 +148,12 @@ try {
   await step('공고 코드는 면접일로 자동 지정 · 달력에 표시 · 목록에서 눌러 들어가기', async () => {
     assert(await m.evaluate(() => S.view) === 'ws', '삭제 뒤에는 공고 목록');
     await m.click('[data-act="evNew"]'); await m.waitForSelector('#ev-t');
-    await fillEvent(m, { title: '코드 자동 공고', org: '', date: '2027-04-05' });
+    await fillEvent(m, { title: '코드 자동 공고', org: '', date: '2027-04-05', end: '2027-04-07' });
     await m.click('[data-act="evSave"]');
     await waitCode(m, 'E270405');
     await m.click('#nav .nav-back');
     for (let i = 0; i < 24 && !(await m.locator('.cal-h b').innerText()).includes('2027. 04'); i++) await m.click('[data-act="calMove"][data-d="1"]');
-    assert(await m.locator('.cal button.has', { hasText: /^5$/ }).count() === 1, '달력에 면접일 표시');
+    assert(await m.locator('.cal button.has').count() === 3 && await m.locator('.cal button.has', { hasText: /^7$/ }).count() === 1, '달력에 면접 기간(5~7일) 표시');
     await m.click('[data-act="page"][data-p="monitor"]').catch(() => {});
     await m.evaluate(() => { setView('job'); render(); });
     await m.click('#nav .nav-back');
@@ -192,7 +195,7 @@ try {
     if (p === '/rest/v1/rpc/sync_pull') {
       server.pulls.push(body.p_ev);
       const e = server.held.includes(body.p_ev) ? server.events[body.p_ev] : null;
-      return json({ now: new Date().toISOString(), event: e && { reset_at: e.reset_at, title: e.title, org: e.org, event_date: e.event_date, place: e.place }, roster: null, apps: [], conduct: [], extra: [], members: e ? [meRow] : [], secrets: [], log: [] });
+      return json({ now: new Date().toISOString(), event: e && { reset_at: e.reset_at, title: e.title, org: e.org, event_date: e.event_date, event_end: e.event_end, place: e.place }, roster: null, apps: [], conduct: [], extra: [], members: e ? [meRow] : [], secrets: [], log: [] });
     }
     if (p === '/rest/v1/roster') return json(null);
     if (p === '/rest/v1/log') return json([], req.method() === 'GET' ? 200 : 201);
@@ -200,10 +203,10 @@ try {
       server.calls.push(body);
       if (body.action === 'create_event') {
         if (server.events[body.code]) return json({ ok: false, error: 'code_exists', message: '이미 있는 공고 코드예요. 다른 코드로 정해 주세요' });
-        server.events[body.code] = { code: body.code, title: body.title, org: body.org, event_date: body.date, place: body.place || null, reset_at: new Date().toISOString() };
+        server.events[body.code] = { code: body.code, title: body.title, org: body.org, event_date: body.date, event_end: body.end && body.end !== body.date ? body.end : null, place: body.place || null, reset_at: new Date().toISOString() };
         server.held.push(body.code); return json({ ok: true, code: body.code });
       }
-      if (body.action === 'update_event') { const e = server.events[body.event_code]; Object.assign(e, { title: body.title, org: body.org, event_date: body.date, place: body.place || null }); return json({ ok: true }); }
+      if (body.action === 'update_event') { const e = server.events[body.event_code]; Object.assign(e, { title: body.title, org: body.org, event_date: body.date, event_end: body.end && body.end !== body.date ? body.end : null, place: body.place || null }); return json({ ok: true }); }
       if (body.action === 'delete_event') { delete server.events[body.event_code]; server.held = server.held.filter(c => c !== body.event_code); return json({ ok: true }); }
       return json({ ok: false, error: 'bad_action', message: '알 수 없는 요청이에요' });
     }
@@ -227,15 +230,15 @@ try {
 
   await step('새 공고 추가 → 다시 로그인하지 않고 새 공고로 이동 · 그 공고 코드로 동기화', async () => {
     await M.click('[data-act="evNew"]'); await M.waitForSelector('#ev-t');
-    await fillEvent(M, { title: '2027년 가짜서버 채용 면접', org: '가짜기관', date: '2027-05-06', place: '2층 대회의실' });
+    await fillEvent(M, { title: '2027년 가짜서버 채용 면접', org: '가짜기관', date: '2027-05-06', end: '2027-05-07', place: '2층 대회의실' });
     await M.click('[data-act="evSave"]');
     await waitCode(M, 'E270506');
     const c = server.calls.find(x => x.action === 'create_event');
-    assert(c && c.code === 'E270506' && c.date === '2027.05.06' && c.title === '2027년 가짜서버 채용 면접' && c.place === '2층 대회의실', JSON.stringify(c));
+    assert(c && c.code === 'E270506' && c.date === '2027.05.06' && c.end === '2027.05.07' && c.title === '2027년 가짜서버 채용 면접' && c.place === '2층 대회의실', JSON.stringify(c));
     await M.waitForFunction(() => SYNC.state === 'poll' || SYNC.state === 'live', null, { timeout: 8000 });
     assert(server.pulls.includes('E270506'), 'E270506 동기화 요청이 없어요');
     const st = await M.evaluate(() => ({ nav: document.querySelector('#nav .nav-body').innerText, me: STORE.auth.me && STORE.auth.me.name, key: STORE_KEY, next: document.querySelector('.modal') ? 'modal' : '' }));
-    assert(st.nav.includes('2027년 가짜서버 채용 면접') && st.nav.includes('2027.05.06') && st.me === '김마스터' && st.key.includes(':E270506:'), JSON.stringify(st));
+    assert(st.nav.includes('2027년 가짜서버 채용 면접') && st.nav.includes('2027.05.06 ~ 05.07') && st.me === '김마스터' && st.key.includes(':E270506:'), JSON.stringify(st));
     await shot(M, 'events-online-new.png');
   });
 

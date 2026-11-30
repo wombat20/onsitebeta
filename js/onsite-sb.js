@@ -96,7 +96,7 @@ function toMe(m){return m?{userId:m.user_id,id:m.login_id,eventCode:m.event_code
 function toAcc(m,temp){const a={ev:m.event_code,name:m.name,role:m.role||'',phone:m.phone||'',mustChange:!!m.must_change,lastLogin:fmtTs(m.last_login),lastAt:m.last_login||'',createdAt:fmtTs(m.created_at),kind:m.kind,userId:m.user_id};if(temp)a.temp=temp;if(m.disabled)a.disabled=true;return a;}
 /* ---------- 공고(행사) ----------
    내가 볼 수 있는 공고 목록(서버가 계정별로 걸러 줘요)을 받아 이 기기의 목록을 바꿔요 */
-const evFromRow=r=>({code:r.code,title:r.title||'',org:r.org||'',date:r.event_date||'',place:r.place||''});
+const evFromRow=r=>({code:r.code,title:r.title||'',org:r.org||'',date:r.event_date||'',end:r.event_end||'',place:r.place||''});
 async function loadEvents(){
   const r=await sb.from('events').select('*');
   if(r.error){const e=new Error(r.error.message);e.status=errStatus(r);throw e;}
@@ -190,8 +190,8 @@ const ADMIN={
   async purgeEvent(){const r=await callFn('purge_event',{event_code:EV});if(r.ok){OUT.drop(()=>true);await fullLoad().catch(()=>{});}return r;},
   /* 공고 추가·수정·삭제 · 서버가 아직 이 기능을 모르면(bad_action) 안내해요 */
   async evCall(action,body){const r=await callFn(action,body);if(!r.ok&&r.error==='bad_action')r.message='서버가 아직 공고 추가 기능으로 업데이트되지 않았어요 · 관리자에게 서버 반영을 요청해 주세요';return r;},
-  async createEvent(e){const r=await ADMIN.evCall('create_event',{code:e.code,title:e.title,org:e.org,date:e.date,place:e.place});if(r.ok){evPut(e);loadEvents().catch(()=>{});}return r;},
-  async updateEvent(e){const r=await ADMIN.evCall('update_event',{event_code:EV,title:e.title,org:e.org,date:e.date,place:e.place});if(r.ok){evPut(e);fireDB();}return r;},
+  async createEvent(e){const r=await ADMIN.evCall('create_event',{code:e.code,title:e.title,org:e.org,date:e.date,end:e.end,place:e.place});if(r.ok){evPut(e);loadEvents().catch(()=>{});}return r;},
+  async updateEvent(e){const r=await ADMIN.evCall('update_event',{event_code:EV,title:e.title,org:e.org,date:e.date,end:e.end,place:e.place});if(r.ok){evPut(e);fireDB();}return r;},
   async deleteEvent(){const r=await ADMIN.evCall('delete_event',{event_code:EV});if(r.ok){OUT.drop(()=>true,true);stopSync();try{localStorage.removeItem(STORE_KEY);localStorage.removeItem(OUTBOX_KEY());}catch(e){}evRemove(EV);}return r;},
 };
 STORE.admin=ADMIN;
@@ -309,7 +309,7 @@ function accountsFrom(members,secrets){
 }
 let again=false;   // 동기화 중에 새 변경 신호가 오면 끝난 뒤 한 번 더
 /* 서버가 알려준 지금 공고의 이름·기관·면접일·장소 (마스터가 고치면 운영자 화면에도 반영) · 달라졌으면 true */
-function seenEvent(e){if(!e||typeof e.title!=='string')return false;return evPut({code:EV,title:e.title,org:e.org||'',date:e.event_date||'',place:e.place||''});}
+function seenEvent(e){if(!e||typeof e.title!=='string')return false;return evPut({code:EV,title:e.title,org:e.org||'',date:e.event_date||'',end:e.event_end||'',place:e.place||''});}
 const ackedAfter=(k,started)=>(OUT.ackAt[k]||0)>started;
 function applyApp(no,data,started){
   if(started&&ackedAfter('app:'+no,started)){again=true;return false;}

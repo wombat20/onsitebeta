@@ -49,7 +49,9 @@ trigger functions `touch_updated_at`, `block_signup`, `strip_signup_nonce`.
 
 Masters add events from the master screen (no seed / code change needed).
 
-- `events.place` — interview place.
+- `events.place` — interview place. `events.event_end` (migration `20261130120000_event_end.sql`) — last
+  interview day for multi-day events (`event_date` is the first day; null = single day). `create_event` /
+  `update_event` take an optional `end`.
 - `public.event_masters (event_code, user_id)` — events a master holds **in addition to** its home event
   (`members.event_code`). RLS: select own rows / rows of events the caller masters; no client writes
   (only `admin-ops` with the service role).

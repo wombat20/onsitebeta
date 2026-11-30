@@ -57,7 +57,8 @@ const MSG: Record<string, string> = {
   bad_code: '공고 코드는 영문 대문자로 시작하는 대문자·숫자 2~12자로 정해 주세요',
   code_exists: '이미 있는 공고 코드예요. 다른 코드로 정해 주세요',
   bad_title: '공고명을 입력해 주세요 (120자까지)',
-  bad_date: '면접일을 골라 주세요',
+  bad_date: '면접 시작일을 골라 주세요',
+  bad_end: '면접 종료일은 시작일과 같거나 그 뒤여야 해요',
   too_many_events: '공고가 너무 많아요. 지난 공고를 지운 뒤 다시 만들어 주세요',
   home_event: '계정이 속한 공고는 지울 수 없어요',
   server: '서버 오류가 발생했어요. 잠시 후 다시 시도해 주세요',
@@ -412,15 +413,19 @@ async function purgeEventData(ev: string): Promise<Result> {
 }
 
 // ---- 공고 추가·수정·삭제
-function eventFields(body: Result): { title: string; org: string | null; event_date: string; place: string | null } {
+// date = first interview day, end = last interview day (optional; same day when omitted).
+function eventFields(body: Result): { title: string; org: string | null; event_date: string; event_end: string | null; place: string | null } {
   const title = str(body.title).trim();
   if (!title || title.length > 120) bail('bad_title');
   const date = str(body.date).trim();
   if (!EV_DATE_RE.test(date)) bail('bad_date');
+  const end = str(body.end).trim();
+  if (end && (!EV_DATE_RE.test(end) || end < date)) bail('bad_end');
   return {
     title,
     org: str(body.org).trim().slice(0, 60) || null,
     event_date: date,
+    event_end: end && end !== date ? end : null,
     place: str(body.place).trim().slice(0, 80) || null,
   };
 }

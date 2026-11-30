@@ -229,6 +229,25 @@ try {
     await m.evaluate(() => { const r = Object.assign({}, DB.roster, { v: Date.now(), labels: {} }); dbSet('roster', r); });
   });
 
+  await step('분야별 현황 탭: 분야마다 전체·접수·결시·미접수 · 결시자 명단', async () => {
+    const keep = await m.evaluate(() => DB.roster);
+    const mk = (no, field, start, end) => ({ no, name: '분야' + no, field, phone: '', room: 'A', day: '', grp: '-', ino: no, arrive: '', prepMove: '', prepStart: '', roomMove: '', start, end });
+    await m.evaluate(rows => { dbSet('roster', { v: Date.now(), file: 'f', labels: {}, rows }); ['F1', 'F2'].forEach(n => setApp(n, { status: '접수' }, 't', '')); setApp('F3', { status: '불참', note: '연락 안 됨' }, 't', ''); setApp('F5', { status: '불참' }, 't', ''); },
+      [mk('F1', '행정 5급', '10:00', '10:10'), mk('F2', '행정 5급', '10:11', '10:20'), mk('F3', '행정 5급', '10:21', '10:30'), mk('F4', '전산 6급', '10:31', '10:40'), mk('F5', '전산 6급', '10:41', '10:50')]);
+    await m.click('#nav [data-p="field"]');
+    const rows = await m.locator('#view .tbl-wrap tbody tr').allInnerTexts();
+    const cells = rows.map(r => r.split(/\s*\t\s*|\n/).map(x => x.trim()).filter(Boolean));
+    assert(cells.length === 3 && cells[0].slice(0, 6).join('|') === '행정 5급|3명|2|1|0|0' && cells[1].slice(0, 6).join('|') === '전산 6급|2명|0|1|0|1' && cells[2].slice(0, 6).join('|') === '합계|5명|2|2|0|1', JSON.stringify(cells));
+    const miss = await m.locator('#view .sec tbody tr').allInnerTexts();
+    assert(miss.length === 2 && miss[0].includes('F3') && miss[0].includes('연락 안 됨') && miss[1].includes('F5'), '결시자 명단: ' + JSON.stringify(miss));
+    assert(!(await m.locator('#view table thead').first().innerText()).includes('조'), '');
+    await shot(m, 'events-field.png');
+    await m.click('#nav [data-p="sched"]');
+    assert(await m.locator('#view .rooms').count() === 0 && (await m.locator('#view').innerText()).includes('분야별 현황'), '시간표 올리기 탭에는 면접별 상세 표가 없어요');
+    await m.evaluate(r => { ['F1', 'F2', 'F3', 'F5'].forEach(n => dbSet('apps/' + n, null)); dbSet('roster', r); }, keep);
+    await m.click('[data-act="page"][data-p="monitor"]');
+  });
+
   await step('항목 설정: 성별·면접비 켜고 끄기 · 직접 추가 항목(거주지) · 현장 운영에서 바로 열기', async () => {
     await m.click('[data-act="page"][data-p="monitor"]');
     const heads = () => m.locator('table.board thead th').allInnerTexts();

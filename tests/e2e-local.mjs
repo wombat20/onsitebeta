@@ -231,7 +231,7 @@ try {
     const dl = master.waitForEvent('download');
     await master.click('[data-act="boardCsv"]');
     const d = await dl; const csv = fs.readFileSync(await d.path(), 'utf8');
-    assert(csv.split('\n').length === 22 && csv.includes('T01-0005') && csv.includes('불참'), '현장 기록 CSV');
+    assert(csv.split('\n').length === 22 && csv.includes('T01-0005') && csv.includes('결시'), '현장 기록 CSV (화면·내보내기에는 결시로 표시)');
     await shot(master, 'master-admin.png');
     return `CSV ${csv.split('\n').length - 1}행`;
   });

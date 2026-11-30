@@ -58,7 +58,7 @@ function setApp(no,patch,who,txt){
   if(txt)addLog(who,txt);
   return true;
 }
-/* 조별 면접은 입실·퇴실·DELAY 를 조 단위로 하나만 기록해요 (불참자는 빼고 조 전체에 같이 적용)
+/* 조별 면접은 입실·퇴실·DELAY 를 조 단위로 하나만 기록해요 (결시자는 빼고 조 전체에 같이 적용)
    x = timeline 의 한 면접 · DELAY 는 조 대표(첫 번째) 한 사람에게만 저장해 합계가 곧 조 지연이 되게 해요 */
 const grpMembers=x=>x.members.filter(no=>A(no).status!=='불참');
 const grpFlag=(x,k)=>{const m=grpMembers(x);return m.length>0&&m.every(no=>!!A(no)[k]);};

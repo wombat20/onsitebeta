@@ -229,21 +229,31 @@ try {
     await m.evaluate(() => { const r = Object.assign({}, DB.roster, { v: Date.now(), labels: {} }); dbSet('roster', r); });
   });
 
-  await step('분야별 현황 탭: 분야마다 전체·접수·결시·미접수 · 결시자 명단', async () => {
+  await step('현황 탭: 분야별·면접실별 · 요약·상세 · 정렬 · 결시자 명단', async () => {
     const keep = await m.evaluate(() => DB.roster);
     const mk = (no, field, start, end) => ({ no, name: '분야' + no, field, phone: '', room: 'A', day: '', grp: '-', ino: no, arrive: '', prepMove: '', prepStart: '', roomMove: '', start, end });
     await m.evaluate(rows => { dbSet('roster', { v: Date.now(), file: 'f', labels: {}, rows }); ['F1', 'F2'].forEach(n => setApp(n, { status: '접수' }, 't', '')); setApp('F3', { status: '불참', note: '연락 안 됨' }, 't', ''); setApp('F5', { status: '불참' }, 't', ''); },
       [mk('F1', '행정 5급', '10:00', '10:10'), mk('F2', '행정 5급', '10:11', '10:20'), mk('F3', '행정 5급', '10:21', '10:30'), mk('F4', '전산 6급', '10:31', '10:40'), mk('F5', '전산 6급', '10:41', '10:50')]);
     await m.click('#nav [data-p="field"]');
-    const rows = await m.locator('#view .tbl-wrap tbody tr').allInnerTexts();
-    const cells = rows.map(r => r.split(/\s*\t\s*|\n/).map(x => x.trim()).filter(Boolean));
-    assert(cells.length === 3 && cells[0].slice(0, 6).join('|') === '행정 5급|3명|2|1|0|0' && cells[1].slice(0, 6).join('|') === '전산 6급|2명|0|1|0|1' && cells[2].slice(0, 6).join('|') === '합계|5명|2|2|0|1', JSON.stringify(cells));
-    const miss = await m.locator('#view .sec tbody tr').allInnerTexts();
+    const rows = () => m.locator('#st-rows .strow').evaluateAll(L => L.map(e => [e.dataset.name, e.dataset.t, e.dataset.in, e.dataset.miss, e.dataset.call, e.dataset.wait].join('|')));
+    let r = await rows();
+    assert(r.join(' / ') === '행정 5급|3|2|1|0|0 / 전산 6급|2|0|1|0|1', '분야별 요약: ' + r.join(' / '));
+    assert((await m.locator('#view svg[role="img"]').getAttribute('aria-label')) === '접수율 40%' && (await m.locator('#view').innerText()).includes('전체 5명 중 2명 접수'), '전체 요약(도넛·문장)');
+    await m.click('[data-act="stSet"][data-k="stBy"][data-v="room"]');
+    r = await rows(); assert(r.join() === 'A|5|2|2|0|1', '면접실별 요약: ' + r.join());
+    await m.click('[data-act="stSet"][data-k="stLv"][data-v="det"]');
+    r = await rows(); assert(r.length === 5 && r[0] === 'A · F1|1|1|0|0|0' && r[2] === 'A · F3|1|0|1|0|0', '면접실별 상세(면접마다): ' + r.join(' / '));
+    assert(await m.locator('#view .tbl-wrap tbody tr').count() === 6, '상세에는 표로 보기(합계 포함)');
+    await m.click('[data-act="stSet"][data-k="stBy"][data-v="field"]');
+    await m.click('[data-act="stSet"][data-k="stSort"][data-v="rate"]');
+    r = await rows(); assert(r[0].startsWith('전산 6급'), '접수율 낮은 순: ' + r.join(' / '));
+    await m.click('[data-act="stSet"][data-k="stSort"][data-v=""]'); await m.click('[data-act="stSet"][data-k="stLv"][data-v="sum"]');
+    assert(await m.evaluate(() => fieldGroup('복지행정직 2급-장애아동지원(팀원)-광주') === '복지행정직 2급-장애아동지원(팀원)' && fieldGroup('일반직 6급-정책지원-서울') === '일반직 6급-정책지원' && fieldGroup('행정 5급') === '행정 5급' && fieldGroup('전산-서울') === '전산-서울'), '분야 묶음 이름');
+    const miss = await m.locator('#st-miss tbody tr').allInnerTexts();
     assert(miss.length === 2 && miss[0].includes('F3') && miss[0].includes('연락 안 됨') && miss[1].includes('F5'), '결시자 명단: ' + JSON.stringify(miss));
-    assert(!(await m.locator('#view table thead').first().innerText()).includes('조'), '');
     await shot(m, 'events-field.png');
     await m.click('#nav [data-p="sched"]');
-    assert(await m.locator('#view .rooms').count() === 0 && (await m.locator('#view').innerText()).includes('분야별 현황'), '시간표 올리기 탭에는 면접별 상세 표가 없어요');
+    assert(await m.locator('#view .rooms').count() === 0 && (await m.locator('#view').innerText()).includes('현황'), '시간표 올리기 탭에는 면접별 상세 표가 없어요');
     await m.evaluate(r => { ['F1', 'F2', 'F3', 'F5'].forEach(n => dbSet('apps/' + n, null)); dbSet('roster', r); }, keep);
     await m.click('[data-act="page"][data-p="monitor"]');
   });

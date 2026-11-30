@@ -43,6 +43,7 @@ node tests/e2e-events.mjs       # 공고 추가·전환·수정·삭제 (로컬 
   지원자별 `INO`·`sessionOf`, 시간표 링크 토큰 왕복, 그리고 DELAY 10(1면접실 B1-1)·불참(B2-2) 뒤의 `timeline`·`roomDelay`·`DB.apps`.
 - `golden-check.mjs` 는 같은 계산을 새 `beta-master.html?local=1&t=10:00`(xlsx 는 `loadXLSX()` → vendor 사본)과
   `beta-operator.html?local=1&t=10:00` 에서 하고 깊은 비교해요. 하나라도 다르면 실패.
+- 행동 강령 자동 생성 규칙만 **일부러** 바꿨다면 `node tests/golden-refresh-conduct.mjs` 로 golden.json 의 `conduct`·`late600`·`soonNow` 만 갱신해요(다른 값이 다르면 아무것도 바꾸지 않고 실패).
 - 엔진 계산을 **일부러** 바꿨다면 차이를 검토한 뒤, `ONSITE_GOLDEN_SRC` 를 새 기준 마스터 파일로 지정해 `golden.mjs` 를 다시 돌리고 golden.json 변경을 함께 커밋하세요.
 
 ### e2e-local.mjs (headless chromium)

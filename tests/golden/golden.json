@@ -1567,10 +1567,31 @@
  ],
  "conduct": [
   {
+   "id": "c-s18ao1g9-in",
+   "t": "08:50",
+   "txt": "2면접실 · A1조 지원자 도착 확인",
+   "who": "접수",
+   "done": false
+  },
+  {
    "id": "c-s18ao1g9-pm",
    "t": "09:00",
    "txt": "2면접실 · A1조 준비실 이동 안내",
    "who": "인솔",
+   "done": false
+  },
+  {
+   "id": "c-s1aavhqe-in",
+   "t": "09:20",
+   "txt": "1면접실 · B1조 지원자 도착 확인",
+   "who": "접수",
+   "done": false
+  },
+  {
+   "id": "c-s1n7ukbx-in",
+   "t": "09:20",
+   "txt": "2면접실 · A2조 지원자 도착 확인",
+   "who": "접수",
    "done": false
   },
   {
@@ -1592,6 +1613,13 @@
    "t": "09:30",
    "txt": "2면접실 · A2조 준비실 이동 안내",
    "who": "인솔",
+   "done": false
+  },
+  {
+   "id": "c-s10iro3k-in",
+   "t": "09:50",
+   "txt": "1면접실 · B2조 지원자 도착 확인",
+   "who": "접수",
    "done": false
   },
   {
@@ -1623,10 +1651,24 @@
    "done": false
   },
   {
+   "id": "c-s149kpy8-in",
+   "t": "10:10",
+   "txt": "3면접실 · C-1 지원자 도착 확인",
+   "who": "접수",
+   "done": false
+  },
+  {
    "id": "c-s149kpy8-pm",
    "t": "10:15",
    "txt": "3면접실 · C-1 인성검사 안내",
    "who": "인솔",
+   "done": false
+  },
+  {
+   "id": "c-s1epcrcd-in",
+   "t": "10:20",
+   "txt": "1면접실 · B3조 지원자 도착 확인",
+   "who": "접수",
    "done": false
   },
   {
@@ -1658,6 +1700,13 @@
    "done": false
   },
   {
+   "id": "c-s153jj15-in",
+   "t": "10:30",
+   "txt": "3면접실 · C-2 지원자 도착 확인",
+   "who": "접수",
+   "done": false
+  },
+  {
    "id": "c-s149kpy8-rm",
    "t": "10:35",
    "txt": "3면접실 · C-1 면접실 이동 안내",
@@ -1669,6 +1718,13 @@
    "t": "10:35",
    "txt": "3면접실 · C-2 인성검사 안내",
    "who": "인솔",
+   "done": false
+  },
+  {
+   "id": "c-s14tjxc6-in",
+   "t": "10:50",
+   "txt": "3면접실 · C-3 지원자 도착 확인",
+   "who": "접수",
    "done": false
   },
   {
@@ -1703,6 +1759,13 @@
    "id": "c-s149kpy8-out",
    "t": "11:00",
    "txt": "3면접실 · C-1 퇴실 안내 · 전자기기 반환",
+   "who": "접수",
+   "done": false
+  },
+  {
+   "id": "c-s15niqf3-in",
+   "t": "11:10",
+   "txt": "3면접실 · C-4 지원자 도착 확인",
    "who": "접수",
    "done": false
   },
@@ -1756,10 +1819,24 @@
    "done": false
   },
   {
+   "id": "c-s15dj4q4-in",
+   "t": "12:30",
+   "txt": "3면접실 · C-5 지원자 도착 확인",
+   "who": "접수",
+   "done": false
+  },
+  {
    "id": "c-s15dj4q4-pm",
    "t": "12:35",
    "txt": "3면접실 · C-5 인성검사 안내",
    "who": "인솔",
+   "done": false
+  },
+  {
+   "id": "c-s167hxt1-in",
+   "t": "12:40",
+   "txt": "3면접실 · C-6 지원자 도착 확인",
+   "who": "접수",
    "done": false
   },
   {
@@ -1800,16 +1877,21 @@
  ],
  "now": 600,
  "late600": [
+  "c-s18ao1g9-in",
   "c-s18ao1g9-pm",
+  "c-s1aavhqe-in",
+  "c-s1n7ukbx-in",
   "c-s18ao1g9-rm",
   "c-s1aavhqe-pm",
   "c-s1n7ukbx-pm",
+  "c-s10iro3k-in",
   "c-s1aavhqe-rm",
   "c-s18ao1g9-out",
   "c-s1n7ukbx-rm"
  ],
  "soonNow": [
-  "c-s10iro3k-pm"
+  "c-s10iro3k-pm",
+  "c-s149kpy8-in"
  ],
  "lookups": [
   {

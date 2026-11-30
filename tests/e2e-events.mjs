@@ -51,9 +51,9 @@ try {
   await m.goto(`${BASE}/beta-master.html?local=1&t=10:00`);
   await waitCode(m, 'KFI26');
 
-  await step('기본 공고로 열림 · 왼쪽 위에 공고 전환 버튼', async () => {
+  await step('기본 공고로 열림 · 왼쪽 위에 공고 목록 버튼', async () => {
     const t = await navText(m);
-    assert(t.includes('한국소방산업기술원') && t.includes('2026.11.11(수)') && t.includes('공고 전환'), t);
+    assert(t.includes('한국소방산업기술원') && t.includes('2026.11.11(수)') && t.includes('공고 목록'), t);
     await m.evaluate(() => { dbSet('extra/x1', { t: '09:00', txt: '기본 공고 메모', who: '접수' }); });
   });
 
@@ -64,14 +64,15 @@ try {
       evCheck({ code: 'KFI27', title: '', date: '2027.03.02' }, true),
       evCheck({ code: 'KFI27', title: 'a', date: '' }, true),
       evCheck({ code: 'KFI27', title: 'a', date: '2027.03.02' }, true),
-      evForId('kfi27-s03'), evForId('name@org.kr'), evDow('2027.03.02'),
+      evForId('kfi27-s03'), evForId('name@org.kr'), evDow('2027.03.02'), evAutoCode('2027.03.02'),
     ]);
-    assert(r[0] && r[1] && r[2] && r[3] && r[4] === '' && r[5] === 'KFI27' && r[6] === '' && r[7] === '화', JSON.stringify(r));
+    assert(r[0] && r[1] && r[2] && r[3] && r[4] === '' && r[5] === 'KFI27' && r[6] === '' && r[7] === '화' && r[8] === 'E270302', JSON.stringify(r));
   });
 
   await step('새 공고 추가 → 그 공고로 이동 · 비어 있는 상태로 시작', async () => {
     await m.click('#nav .nav-job');
-    await m.waitForSelector('.evlist .evrow.on');
+    await m.waitForSelector('[data-act="openJob"][data-code="KFI26"]');
+    assert((await m.locator('#view h1').innerText()).includes('안녕하세요'), '워크스페이스 화면');
     await shot(m, 'events-list.png');
     await m.click('[data-act="evNew"]');
     await m.waitForSelector('#ev-c');
@@ -83,8 +84,8 @@ try {
     await waitCode(m, 'KFI27');
     const t = await navText(m);
     assert(t.includes('2027년 테스트기관 채용 면접') && t.includes('테스트기관') && t.includes('2027.03.02(화)'), t);
-    const st = await m.evaluate(() => ({ ready: J.ready, extra: Object.keys(DB.extra || {}).length, key: STORE_KEY, url: location.search, place: CONFIG.place }));
-    assert(!st.ready && st.extra === 0 && st.key.includes(':KFI27:') && !/ev=/.test(st.url) && st.place === '본관 3층', JSON.stringify(st));
+    const st = await m.evaluate(() => ({ ready: J.ready, extra: Object.keys(DB.extra || {}).length, key: STORE_KEY, url: location.search, place: CONFIG.place, page: S.page, view: S.view }));
+    assert(st.page === 'sched' && st.view === 'job' && !st.ready && st.extra === 0 && st.key.includes(':KFI27:') && !/ev=/.test(st.url) && st.place === '본관 3층', JSON.stringify(st));
     return st.key;
   });
 
@@ -120,9 +121,9 @@ try {
 
   await step('공고 전환 → 기본 공고의 데이터는 그대로', async () => {
     await m.click('#nav .nav-job');
-    await m.waitForSelector('.evlist .evrow');
-    assert(await m.locator('.evlist .evrow').count() === 2, '공고 2개');
-    await m.click('.evrow[data-code="KFI26"]');
+    await m.waitForSelector('[data-act="openJob"]');
+    assert(await m.locator('[data-act="openJob"]').count() === 2, '공고 2개');
+    await m.click('[data-act="openJob"][data-code="KFI26"]');
     await waitCode(m, 'KFI26');
     const st = await m.evaluate(() => ({ extra: Object.keys(DB.extra || {}), title: J.name }));
     assert(st.extra.join() === 'x1' && st.title.includes('한국소방산업기술원'), JSON.stringify(st));
@@ -141,6 +142,17 @@ try {
     await waitCode(m, 'KFI26');
     const st = await m.evaluate(() => ({ codes: Object.keys(evAll()), gone: localStorage.getItem('onsitebeta:v2:local:KFI27:2026.11.11'), keep: Object.keys(DB.extra || {}) }));
     assert(st.codes.join() === 'KFI26' && st.gone === null && st.keep.join() === 'x1', JSON.stringify(st));
+  });
+
+  await step('공고 코드를 비우면 면접일로 자동 지정 · 목록에서 눌러 들어가기', async () => {
+    assert(await m.evaluate(() => S.view) === 'ws', '삭제 뒤에는 공고 목록');
+    await m.click('[data-act="evNew"]'); await m.waitForSelector('#ev-c');
+    await fillEvent(m, { title: '코드 자동 공고', org: '', date: '2027-04-05' });
+    await m.click('[data-act="evSave"]');
+    await waitCode(m, 'E270405');
+    await m.click('#nav .nav-job');
+    await m.click('[data-act="openJob"][data-code="E270405"]');          // 지금 열린 공고 → 새로 열지 않고 바로 들어가요
+    await m.waitForSelector('#nav .nav-item[data-p="monitor"].on');
   });
   await ctx.close();
 
@@ -197,17 +209,21 @@ try {
   const M = watch(await ctx2.newPage(), 'sb-master');
   await M.setViewportSize({ width: 1440, height: 900 });
 
-  await step('로그인 → 기본 공고(KFI26) 화면', async () => {
+  await step('로그인 화면에 특정 공고 이름이 없음 → 로그인 → 내 공고 목록', async () => {
     await M.goto(`${BASE}/beta-master.html?t=10:00`);
     await M.waitForSelector('#lg-id');
+    assert(!(await M.locator('.login').innerText()).includes('소방'), '로그인 화면에 공고 이름이 보여요');
     await M.fill('#lg-id', 'master@example.com'); await M.fill('#lg-pw', 'pw-not-checked-1');
     await M.click('[data-act="login"]');
     await waitCode(M, 'KFI26');
+    await M.waitForSelector('[data-act="openJob"][data-code="KFI26"]');   // 로그인하면 내 공고 목록부터
+    assert(!(await M.locator('.login').count()) && (await M.locator('#view h1').innerText()).includes('김마스터'), '워크스페이스');
     assert(server.pulls.includes('KFI26'), 'KFI26 동기화 요청이 없어요');
+    await shot(M, 'events-online-workspace.png');
   });
 
   await step('새 공고 추가 → 다시 로그인하지 않고 새 공고로 이동 · 그 공고 코드로 동기화', async () => {
-    await M.click('#nav .nav-job'); await M.click('[data-act="evNew"]'); await M.waitForSelector('#ev-c');
+    await M.click('[data-act="evNew"]'); await M.waitForSelector('#ev-c');
     await fillEvent(M, { title: '2027년 가짜서버 채용 면접', org: '가짜기관', date: '2027-05-06', code: 'NEW27', place: '2층 대회의실' });
     await M.click('[data-act="evSave"]');
     await waitCode(M, 'NEW27');

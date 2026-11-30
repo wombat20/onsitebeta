@@ -101,7 +101,7 @@ async function loadEvents(){
   const r=await sb.from('events').select('*');
   if(r.error){const e=new Error(r.error.message);e.status=errStatus(r);throw e;}
   const list=(r.data||[]).map(evFromRow);
-  if(list.length&&evReplaceAll(list))fireDB();
+  if(list.length){const before=JSON.stringify(evAll());const ch=evReplaceAll(list);if(ch||before!==JSON.stringify(evAll()))fireDB();}   // 공고 목록 화면도 새로 그려요
   return list;
 }
 STORE.loadEvents=loadEvents;

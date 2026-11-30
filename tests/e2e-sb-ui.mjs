@@ -49,7 +49,9 @@ try {
   ok('마스터: 틀린 비밀번호 안내', await M.locator('.lg-err', { hasText: '맞지 않아요' }).waitFor({ timeout: 15000 }).then(() => true, () => false));
   await M.fill('#lg-id', MASTER.email); await M.fill('#lg-pw', MASTER.password);
   await M.click('[data-act="login"]');
-  ok('마스터: 로그인 → 현장 운영', await M.locator('#nav .nav-item').first().waitFor({ timeout: 20000 }).then(() => true, () => false));
+  ok('마스터: 로그인 → 공고 목록', await M.locator('[data-act="openJob"][data-code="TEST"]').waitFor({ timeout: 20000 }).then(() => true, () => false));
+  await M.click('[data-act="openJob"][data-code="TEST"]');
+  ok('마스터: 공고 선택 → 현장 운영', await M.locator('#nav .nav-item[data-p="monitor"]').waitFor({ timeout: 20000 }).then(() => true, () => false));
   ok('마스터: 연결 상태 표시', await until(M, () => /연결됨|실시간/.test(document.querySelector('#nav .syncdot')?.textContent || '')));
 
   // 2. 엑셀 업로드

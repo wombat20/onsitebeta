@@ -67,9 +67,9 @@ node tests/e2e-events.mjs       # 공고 추가·전환·수정·삭제 (로컬 
 스크린숏: `master-monitor.png` `master-admin.png` `master-broken-modal.png` `operator-empty.png` `operator-board.png` `operator-list.png` `operatorB-from-link.png`
 
 ### e2e-events.mjs (headless chromium)
-- 로컬 모드: 새 공고 추가 → 그 공고로 이동(빈 상태) → 같은 코드 거부 → 정보 수정 → 운영자 화면도 같은 공고 → 전환해도 공고별 데이터 유지 → 삭제(확인 문구 필요)
+- 로컬 모드: 공고 목록(워크스페이스) → 신규 공고 등록 → 그 공고로 이동(빈 상태 · 시간표 화면) → 같은 코드 거부 → 정보 수정 → 운영자 화면도 같은 공고 → 전환해도 공고별 데이터 유지 → 삭제(확인 문구 필요)
 - 온라인 모드: **실제 Supabase 로는 보내지 않아요.** 서버 요청을 모두 가로채 가짜 응답으로 답해요.
-  로그인 → 새 공고 추가(`admin-ops` `create_event`) → 다시 로그인하지 않고 새 공고로 이동 → 그 공고 코드로 `sync_pull` → 관리 요청에 `event_code` 포함
+  로그인(특정 공고 이름 없는 화면) → 내 공고 목록 → 신규 공고 등록(`admin-ops` `create_event`) → 다시 로그인하지 않고 새 공고로 이동 → 그 공고 코드로 `sync_pull` → 관리 요청에 `event_code` 포함
   → 서버에서 바뀐 공고 정보 반영 → 공고 삭제 → 맡지 않은 `?ev=` 주소는 내 공고로 복귀 → 운영자 초대 링크(`#id=NEW28-S01`)가 그 공고로 이동
 - 실제 서버의 권한(RLS·`event_masters`)은 이 테스트로 확인되지 않아요. 마이그레이션 `20261130100000_multi_event.sql` 을 반영한 뒤 `supabase/tests/` 로 확인하세요.
 

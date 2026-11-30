@@ -36,13 +36,6 @@ svg.i.s14{width:14px;height:14px;}
 button.nav-job{display:block;width:100%;text-align:left;background:none;border:0;font:inherit;color:inherit;cursor:pointer;border-radius:10px;padding:8px 10px 10px;margin-bottom:6px;}
 button.nav-job:hover{background:var(--bg-sub);}
 button.nav-job .m{display:flex;align-items:center;gap:4px;color:var(--pri);font-weight:600;}
-.evlist{display:flex;flex-direction:column;gap:8px;max-height:52vh;overflow:auto;}
-.evrow{display:flex;align-items:center;gap:12px;width:100%;text-align:left;background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px 14px;font:inherit;color:inherit;cursor:pointer;}
-.evrow:hover{border-color:var(--pri-line);background:var(--pri-weak);}
-.evrow.on{border-color:var(--pri);cursor:default;background:#fff;}
-.evrow .evt{flex:1;min-width:0;}
-.evrow .evt b{display:block;font-size:14px;font-weight:700;line-height:1.4;}
-.evrow .evt span{display:block;font-size:12px;color:var(--tx3);margin-top:2px;}
 .nav-job .o{font-size:11.5px;color:var(--tx3);display:block;margin-bottom:2px;}
 .nav-job .n{font-size:13px;font-weight:600;line-height:1.4;display:block;}
 .nav-job .m{font-size:11.5px;color:var(--tx2);margin-top:4px;display:block;}
@@ -446,7 +439,7 @@ function modal({title,body,actions=[],wide}){
 }
 const closeModal=()=>{$('#modal-root').innerHTML='';};
 
-const S={auth:false,booting:!LOCAL,busy:false,change:null,loginErr:'',lgId:'',page:'monitor',monRoom:0,monQ:'',lastMin:nowMin(),seenLog:null};
+const S={view:(()=>{let v='';try{v=sessionStorage.getItem('onsitebeta:view')||'';}catch(e){}return v==='ws'||v==='job'?v:(LOCAL?'job':'ws');})(),wsQ:'',auth:false,booting:!LOCAL,busy:false,change:null,loginErr:'',lgId:'',page:(()=>{let p='';try{p=sessionStorage.getItem('onsitebeta:page')||'';sessionStorage.removeItem('onsitebeta:page');}catch(e){}return ['monitor','sched','people','admin'].includes(p)?p:'monitor';})(),monRoom:0,monQ:'',lastMin:nowMin(),seenLog:null};
 /* 로컬 모드는 로그인 없이 시작 · 온라인 모드는 서버 로그인(js/onsite-sb.js) */
 if(LOCAL)S.auth=true;
 const MASTER_URL=location.origin+location.pathname;
@@ -486,37 +479,57 @@ function nextOpId(){const used=opList().map(o=>+(o.id.match(/(\d+)$/)||[0,0])[1]
 const dateToInput=d=>String(d||'').replace(/\./g,'-');
 const dateFromInput=v=>String(v||'').replace(/-/g,'.');
 const evMeta=e=>[e.org,e.date?`${e.date}(${evDow(e.date)})`:'',e.code].filter(Boolean).map(esc).join(' · ');
-function evListModal(){
-  const L=EVENTS.list();if(!L.some(e=>e.code===CONFIG.code))L.unshift(EVENTS.current());
-  modal({title:'공고 전환',body:`<div class="evlist">${L.map(e=>{const cur=e.code===CONFIG.code;
-    return `<button class="evrow ${cur?'on':''}" ${cur?'':`data-act="evPick" data-code="${esc(e.code)}"`}><span class="evt"><b>${esc(e.title)}</b><span>${evMeta(e)}</span></span>${cur?'<span class="tag pri">지금 공고</span>':ic('arrow')}</button>`;}).join('')}</div>
-    <div class="note">공고마다 시간표·현장 기록·운영자 계정이 따로 관리돼요 · 공고를 고르면 그 공고 화면으로 바뀌어요</div>`,
-    actions:[{label:'닫기',act:'closeModal'},{label:'새 공고 추가',act:'evNew',cls:'pri'}]});
+/* 워크스페이스(내 공고 목록) ↔ 공고 안 화면 · 새로고침·공고 이동 뒤에도 보던 쪽을 유지해요 */
+function setView(v){S.view=v;try{sessionStorage.setItem('onsitebeta:view',v);}catch(e){}}
+function evStage(e){const t=todayStr();if(!e.date)return['일정 미정','off'];if(e.date===t)return['면접 당일','ok'];if(e.date<t)return['종료','off'];
+  const d=e.date.split('.').map(Number);const n=Math.round((new Date(d[0],d[1]-1,d[2])-new Date(new Date().setHours(0,0,0,0)))/864e5);return[`면접 준비 · D-${n}`,'pri'];}
+function pgWorkspace(){
+  const L=EVENTS.list();if(!L.some(e=>e.code===CONFIG.code)&&(LOCAL||STORE.loaded))L.unshift(EVENTS.current());
+  const q=(S.wsQ||'').trim();const list=L.filter(e=>!q||(e.title+e.org+e.code).includes(q));
+  const t=todayStr();const live=L.filter(e=>e.date===t).length,prep=L.filter(e=>e.date>t).length,done=L.filter(e=>e.date&&e.date<t).length;
+  return `<div class="phead"><div><h1>안녕하세요, ${esc(ME.name)}님</h1><p>면접 당일 ${live}건 · 면접 준비 ${prep}건 · 종료 ${done}건</p></div>
+    <div class="pr"><button class="btn pri" data-act="evNew">${ic('plus','s14')}신규 공고 등록</button></div></div>
+  <section>
+    <div class="sec-h"><h2>공고</h2><span class="meta">${list.length}건</span><span class="sp"></span><div class="search" style="width:260px">${ic('search','s14')}<input class="input" placeholder="공고명 또는 기관명 검색" data-inp="wsQ" value="${esc(S.wsQ||'')}"></div></div>
+    <div class="tbl"><table><thead><tr><th style="width:44%">공고명</th><th>기관</th><th>면접일</th><th>공고 코드</th><th>진행 단계</th><th></th></tr></thead><tbody>
+    ${list.map(e=>{const[l,tone]=evStage(e);return `<tr class="click" data-act="openJob" data-code="${esc(e.code)}"><td class="strong">${esc(e.title)}</td><td class="muted">${esc(e.org)||'—'}</td><td class="muted num">${e.date?`${esc(e.date)}(${evDow(e.date)})`:'—'}</td><td class="muted num">${esc(e.code)}</td><td><span class="st ${tone}">${l}</span></td><td class="r faint">${ic('chev','s14')}</td></tr>`;}).join('')||`<tr><td colspan="6" class="faint" style="padding:30px;text-align:center">${q?'검색 결과 없음':'아직 공고가 없어요 · 신규 공고 등록으로 시작해 보세요'}</td></tr>`}
+    </tbody></table></div>
+    <div class="note">공고를 누르면 그 공고의 현장 운영·시간표·운영자 초대 화면으로 들어가요 · 공고마다 시간표·현장 기록·운영자 계정이 따로 관리돼요</div>
+  </section>`;
 }
 function evFormModal(isNew){
-  const e=isNew?{code:'',title:'',org:J.org,date:'',place:''}:EVENTS.current();S.evNew=isNew;
-  modal({title:isNew?'새 공고 추가':'공고 정보 수정',body:`<div class="field"><label>공고명</label><input class="input" id="ev-t" maxlength="120" placeholder="예) 2027년 ○○기관 채용 1차면접 전형" value="${esc(e.title)}"></div>
+  const e=isNew?{code:'',title:'',org:'',date:'',place:''}:EVENTS.current();S.evNew=isNew;
+  modal({title:isNew?'신규 공고 등록':'공고 정보 수정',body:`<div class="field"><label>공고명</label><input class="input" id="ev-t" maxlength="120" placeholder="예) 2027년 ○○기관 채용 1차면접 전형" value="${esc(e.title)}"></div>
     <div class="fgrid"><div class="field"><label>기관</label><input class="input" id="ev-o" maxlength="60" placeholder="예) ○○기관" value="${esc(e.org)}"></div><div class="field"><label>면접일</label><input class="input" id="ev-d" type="date" value="${esc(dateToInput(e.date))}"></div></div>
-    <div class="fgrid">${isNew?`<div class="field"><label>공고 코드</label><input class="input" id="ev-c" maxlength="12" placeholder="예) KFI27" autocomplete="off" style="text-transform:uppercase"></div>`:''}<div class="field"${isNew?'':' style="grid-column:1/-1"'}><label>면접 장소 (선택)</label><input class="input" id="ev-p" maxlength="80" placeholder="예) 본관 3층" value="${esc(e.place)}"></div></div>
+    <div class="fgrid">${isNew?`<div class="field"><label>공고 코드 (선택)</label><input class="input" id="ev-c" maxlength="12" placeholder="비우면 자동 · 예) KFI27" autocomplete="off" style="text-transform:uppercase"></div>`:''}<div class="field"${isNew?'':' style="grid-column:1/-1"'}><label>면접 장소 (선택)</label><input class="input" id="ev-p" maxlength="80" placeholder="예) 본관 3층" value="${esc(e.place)}"></div></div>
     <div class="lg-err" id="ev-err" style="margin:0 0 10px;display:none"></div>
-    <div class="note" style="margin-top:0">${isNew?'공고 코드는 영문 대문자·숫자 2~12자 · 운영자 아이디의 앞부분이 돼요 (예: KFI27 → KFI27-S01) · 만든 뒤에는 바꿀 수 없어요<br>새 공고는 시간표와 운영자 계정이 비어 있는 상태로 시작해요':`공고 코드 ${esc(CONFIG.code)} 는 바꿀 수 없어요 · 고친 내용은 운영자 화면에도 바로 반영돼요`}</div>`,
-    actions:[{label:'취소',act:'closeModal'},{label:isNew?'만들고 이 공고로 이동':'저장',act:'evSave',cls:'pri'}]});
+    <div class="note" style="margin-top:0">${isNew?'공고 코드는 운영자 아이디의 앞부분이 돼요 (예: KFI27 → KFI27-S01) · 영문 대문자·숫자 2~12자 · 비워 두면 면접일로 자동으로 정해요 · 만든 뒤에는 바꿀 수 없어요<br>등록하면 시간표 올리기부터 시작해요':`공고 코드 ${esc(CONFIG.code)} 는 바꿀 수 없어요 · 고친 내용은 운영자 화면에도 바로 반영돼요`}</div>`,
+    actions:[{label:'취소',act:'closeModal'},{label:isNew?'등록':'저장',act:'evSave',cls:'pri'}]});
   setTimeout(()=>{const el=$('#ev-t');el&&el.focus();},0);
 }
 /* 다른 공고로 옮기기 전에 아직 보내지 못한 기록을 먼저 보내요 (못 보내면 옮기지 않아요) */
-async function evLeave(code){
+async function evLeave(code,page){
   if(!LOCAL&&STORE.flushWait){await STORE.flushWait(4000);if(STORE.pending){toast('아직 서버로 보내지 못한 기록이 있어요 · 연결을 확인한 뒤 다시 시도해 주세요',true);return false;}}
+  setView('job');try{sessionStorage.setItem('onsitebeta:page',page||'monitor');}catch(e){}
   return EVENTS.go(code);
 }
+/* 워크스페이스에서 공고를 눌렀을 때: 지금 열린 공고면 바로, 아니면 그 공고로 옮겨요 */
+async function openJob(code,row){
+  if(code===CONFIG.code){setView('job');S.page='monitor';render();window.scrollTo(0,0);return;}
+  if(S.busy)return;S.busy=true;if(row)row.style.opacity='.6';
+  const ok=await evLeave(code);S.busy=false;if(!ok&&row)row.style.opacity='';
+}
+/* 코드를 비우면 면접일로 정해요 (예: 2027.03.02 → E270302 · 이미 있으면 E270302B…) */
+function evAutoCode(date){const base='E'+String(date||'').replace(/\./g,'').slice(2);if(!/^E\d{6}$/.test(base))return '';const used=evAll();let c=base;for(let i=1;used[c]&&i<26;i++)c=base+'ABCDEFGHIJKLMNOPQRSTUVWXYZ'[i];return c;}
 async function evSave(){
   if(S.busy)return;const isNew=!!S.evNew;
   const E=$('#ev-err');const fail=m=>{if(E){E.style.display='flex';E.textContent=m;}else toast(m,true);};
-  const e={code:isNew?$('#ev-c').value.trim().toUpperCase():CONFIG.code,title:$('#ev-t').value.trim(),org:$('#ev-o').value.trim(),date:dateFromInput($('#ev-d').value),place:$('#ev-p').value.trim()};
-  const err=evCheck(e,isNew);if(err)return fail(err);
-  S.busy=true;setBusy('evSave',isNew?'만드는 중…':'저장하는 중…');
+  const e={code:isNew?($('#ev-c').value.trim().toUpperCase()||evAutoCode(dateFromInput($('#ev-d').value))||'-'):CONFIG.code,title:$('#ev-t').value.trim(),org:$('#ev-o').value.trim(),date:dateFromInput($('#ev-d').value),place:$('#ev-p').value.trim()};
+  const err=evCheck(Object.assign({},e,{code:e.code==='-'?'AUTO':e.code}),isNew);if(err)return fail(err);
+  S.busy=true;setBusy('evSave',isNew?'등록하는 중…':'저장하는 중…');
   let r;try{r=await (isNew?EVENTS.create(e):EVENTS.update(e));}catch(x){r={ok:false,message:'처리하지 못했어요 · 잠시 후 다시 시도해 주세요'};}finally{S.busy=false;}
-  if(!r.ok){const b=document.querySelector('[data-act="evSave"]');if(b){b.disabled=false;b.textContent=isNew?'만들고 이 공고로 이동':'저장';}return fail(r.message||'처리하지 못했어요');}
-  if(isNew){addLog(WHO,`공고 추가 · ${e.title} (${e.code})`);closeModal();pending=false;toast('공고를 만들었어요 · 새 공고로 이동해요');if(!(await evLeave(e.code)))render();return;}
+  if(!r.ok){const b=document.querySelector('[data-act="evSave"]');if(b){b.disabled=false;b.textContent=isNew?'등록':'저장';}return fail(r.message||'처리하지 못했어요');}
+  if(isNew){addLog(WHO,`공고 등록 · ${e.title} (${e.code})`);closeModal();pending=false;toast('공고 등록 · 시간표 올리기부터 시작해요');if(!(await evLeave(e.code,'sched')))render();return;}
   addLog(WHO,`공고 정보 수정 · ${e.title} · ${e.date}${e.place?' · '+e.place:''}`);closeModal();pending=false;render();toast('공고 정보를 저장했어요');
 }
 async function evDelete(){
@@ -525,7 +538,7 @@ async function evDelete(){
   let r;try{r=await EVENTS.remove();}catch(x){r={ok:false,message:'삭제하지 못했어요 · 잠시 후 다시 시도해 주세요'};}finally{S.busy=false;}
   closeModal();pending=false;
   if(!r.ok){toast(r.message||'삭제하지 못했어요',true);render();return;}
-  toast('공고를 삭제했어요');EVENTS.go(EVENTS.home());
+  toast('공고를 삭제했어요');setView('ws');EVENTS.go(EVENTS.home());
 }
 
 /* =====================================================================
@@ -535,8 +548,13 @@ const PAGES=[['monitor','현장 운영','clock'],['sched','시간표','cal'],['p
 function renderNav(){
   const late=lateConduct(nowMin()).length;
   const [sl,st]=syncLabel();
+  if(S.view==='ws'){$('#nav').innerHTML=`<div class="nav-logo">${LOGO}<span class="beta">BETA</span></div><div class="nav-body">
+    <button class="nav-item on" data-act="evOpen">${ic('grid')}공고<span class="tail">${EVENTS.list().length||''}</span></button>
+    ${LOCAL?`<div style="padding:16px 10px 0"><span class="syncdot ${st}">${sl}</span></div>`:''}
+  </div>
+  <div class="nav-foot"><div class="me"><div class="avatar">${esc(ME.name[0])}</div><div><div class="nm">${esc(ME.name)}</div><div class="rl">${LOCAL?'로컬 모드':'마스터 관리자'}</div></div></div>${LOCAL?'':`<button class="btn sm block mt8" data-act="logout">${ic('logout','s14')}로그아웃</button>`}</div>`;return;}
   $('#nav').innerHTML=`<div class="nav-logo">${LOGO}<span class="beta">BETA</span></div><div class="nav-body">
-    <button class="nav-job" data-act="evOpen" title="공고 전환 · 새 공고 추가"><span class="o">${esc(J.org)}${J.org?' · ':''}${esc(DATE_LABEL)}</span><span class="n">${esc(J.name)}</span><span class="m">${ic('down','s14')}공고 전환 · 추가</span></button>
+    <button class="nav-job" data-act="evOpen" title="공고 목록으로 · 신규 공고 등록"><span class="o">${esc(J.org)}${J.org?' · ':''}${esc(DATE_LABEL)}</span><span class="n">${esc(J.name)}</span><span class="m">${ic('back','s14')}공고 목록</span></button>
     ${PAGES.map(([id,n,i])=>{let tail='';if(id==='monitor'&&late)tail=`<span style="color:var(--err)">${late}</span>`;if(id==='sched')tail=J.ready?ic('check','s14'):'<span style="color:var(--err)">필요</span>';if(id==='people')tail=LOCAL?'':String(opList().filter(o=>!o.disabled).length);
       return `<button class="nav-item ${S.page===id?'on':''}" data-act="page" data-p="${id}">${ic(i)}${n}<span class="tail">${tail}</span></button>`;}).join('')}
     <div style="padding:16px 10px 0"><span class="syncdot ${st}">${sl}</span></div>
@@ -815,12 +833,12 @@ function pgAdmin(){
   return `<div class="phead"><div><h1>베타 관리</h1><p>공고 · 내 계정 · 데이터 저장 상태 · 기록 내보내기 · 초기화</p></div><div class="pr">${headRight()}</div></div>
   <div class="cols" style="grid-template-columns:minmax(0,1fr) 340px">
     <section>
-      <div class="sec-h"><h2>공고</h2><span class="meta">${esc(CONFIG.code)}</span><span class="sp"></span><button class="btn sm" data-act="evOpen">${ic('down','s14')}공고 전환 · 추가</button><button class="btn sm" data-act="evEdit">${ic('edit','s14')}정보 수정</button></div>
+      <div class="sec-h"><h2>공고</h2><span class="meta">${esc(CONFIG.code)}</span><span class="sp"></span><button class="btn sm" data-act="evOpen">${ic('grid','s14')}공고 목록</button><button class="btn sm" data-act="evEdit">${ic('edit','s14')}정보 수정</button></div>
       <div class="kv"><span class="k">공고명</span><span class="strong" style="text-align:right">${esc(J.name)}</span></div>
       <div class="kv"><span class="k">기관</span><span class="strong">${esc(J.org)||'—'}</span></div>
       <div class="kv"><span class="k">면접일</span><span class="strong">${esc(DATE_LABEL)}</span></div>
       <div class="kv"><span class="k">면접 장소</span><span class="strong">${esc(CONFIG.place)||'—'}</span></div>
-      <div class="note">새 채용 공고가 생기면 <b>공고 전환 · 추가</b>에서 바로 만들 수 있어요 · 공고마다 시간표·현장 기록·운영자 계정이 따로예요</div>
+      <div class="note">새 채용 공고가 생기면 <b>공고 목록 &gt; 신규 공고 등록</b>으로 바로 만들 수 있어요 · 공고마다 시간표·현장 기록·운영자 계정이 따로예요</div>
       <div class="sec-h" style="margin-top:32px"><h2>내 계정</h2><span class="meta">마스터 관리자</span></div>
       <div class="kv"><span class="k">이름</span><span class="strong">${esc(ME.name)}</span></div>
       ${LOCAL?`<div class="kv"><span class="k">모드</span><span class="strong">로컬 모드 · 로그인 없음</span></div>`:`<div class="kv"><span class="k">아이디</span><span class="strong">${esc(ME.id)}</span></div>
@@ -865,7 +883,7 @@ function pgLogin(){
   return `<div class="login-wrap"><div class="login">
     <div class="lg-logo">${LOGO}</div>
     <h1>관리자 로그인 <span class="beta" style="vertical-align:5px">BETA</span></h1>
-    <p class="lg-s">${esc(J.name)}</p>
+    <p class="lg-s">채용 담당자 계정으로 로그인해 주세요</p>
     <div class="field"><label>이메일</label><input class="input lg" id="lg-id" placeholder="name@org.kr" autocomplete="off" value="${esc(S.lgId)}"></div>
     <div class="field"><label>비밀번호</label><input class="input lg" id="lg-pw" type="password" placeholder="비밀번호"></div>
     ${S.loginErr?`<div class="lg-err">${ic('alert','s14')}${S.loginErr}</div>`:''}
@@ -899,6 +917,7 @@ function render(){
   if(!S.auth){document.querySelector('.app').classList.add('pre');$('#nav').innerHTML='';$('#view').innerHTML=pgLogin();return;}
   document.querySelector('.app').classList.remove('pre');
   renderNav();
+  if(S.view==='ws'){$('#view').innerHTML=pgWorkspace();return;}
   $('#view').innerHTML=({monitor:pgMonitor,sched:pgSched,people:pgPeople,admin:pgAdmin})[S.page]();
   const dz=$('#drop');if(dz){dz.ondragover=e=>{e.preventDefault();dz.classList.add('over');};dz.ondragleave=()=>dz.classList.remove('over');dz.ondrop=e=>{e.preventDefault();dz.classList.remove('over');handleFile(e.dataTransfer.files[0]);};}
   const top=logList()[0];S.seenLog=top?top.k:S.seenLog||'0';
@@ -964,7 +983,7 @@ async function doLogin(){
   await finishLogin(r.me,'로그인','monitor');
 }
 async function finishLogin(me,logTxt,page){
-  setMe(me);S.auth=true;S.change=null;S.page=page||'monitor';
+  setMe(me);S.auth=true;S.change=null;S.page=page||'monitor';setView('ws');   // 로그인하면 내 공고 목록부터
   await STORE.startSync();
   addLog(WHO,logTxt);render();
 }
@@ -976,7 +995,7 @@ async function savePw(){
   const r=await STORE.auth.changePassword(S.change.old,n);S.busy=false;
   if(!r.ok){S.loginErr=r.message;render();return;}
   S.loginErr='';
-  await finishLogin(STORE.auth.me,'임시 비밀번호로 로그인 · 새 비밀번호 설정','people');toast('비밀번호를 바꿨어요 · 이제 운영자를 초대해 보세요');
+  await finishLogin(STORE.auth.me,'임시 비밀번호로 로그인 · 새 비밀번호 설정','people');toast('비밀번호를 바꿨어요 · 공고를 골라 시작해 주세요');
 }
 async function changeMasterPw(){
   const o=$('#mp0').value,n=$('#mp1').value,c=$('#mp2').value;const E=$('#mp-err');const fail=m=>{E.style.display='flex';E.textContent=m;};
@@ -1013,7 +1032,7 @@ async function logout(force){
   if(!force){addLog(WHO,'로그아웃');setBusy('logout','기록 보내는 중…');await STORE.flushWait(6000);}
   S.busy=false;
   if(!force&&STORE.pending){render();modal({title:'보내지 못한 기록이 있어요',body:`<div>아직 서버로 보내지 못한 기록이 <b>${STORE.pending}건</b> 있어요. 인터넷 연결을 확인한 뒤 다시 로그아웃해 주세요.</div><div class="callout warn mt12" style="margin-bottom:0">${ic('alert')}<span>그래도 로그아웃하면 이 기기에 남은 기록은 사라져요</span></div>`,actions:[{label:'취소',act:'closeModal'},{label:'그래도 로그아웃',act:'logoutForce',cls:'dangerfill'}]});return;}
-  await STORE.auth.signOut(force?{discard:true}:undefined);S.auth=false;S.lgId='';S.page='monitor';render();
+  await STORE.auth.signOut(force?{discard:true}:undefined);S.auth=false;S.lgId='';S.page='monitor';setView('ws');render();
 }
 async function opAdmin(fn,okLog,okToast){
   if(S.busy)return;S.busy=true;const r=await fn();S.busy=false;closeModal();pending=false;
@@ -1031,8 +1050,8 @@ document.addEventListener('click',e=>{
     case 'ov':if(e.target===t){closeModal();if(pending){pending=false;safeRender();}}break;
     case 'closeModal':closeModal();if(pending){pending=false;safeRender();}break;
     case 'login':doLogin();break;
-    case 'evOpen':evListModal();break;
-    case 'evPick':{const code=t.dataset.code;if(S.busy)break;S.busy=true;t.style.opacity='.6';evLeave(code).then(ok=>{S.busy=false;if(!ok)t.style.opacity='';});break;}
+    case 'evOpen':setView('ws');render();window.scrollTo(0,0);break;
+    case 'openJob':openJob(t.dataset.code,t);break;
     case 'evNew':evFormModal(true);break;
     case 'evEdit':evFormModal(false);break;
     case 'evSave':evSave();break;
@@ -1068,7 +1087,7 @@ document.addEventListener('click',e=>{
     case 'purge':modal({title:'행사 데이터 영구 삭제',body:`<div>지원자 명단(시간표), 접수·입퇴실·지연 기록, 행동 강령, 활동 로그, 운영자 계정을 서버에서 완전히 지워요. 마스터 계정만 남아요.</div><div class="callout warn mt12">${ic('alert')}<span><b>되돌릴 수 없어요</b> · 먼저 현장 기록과 활동 로그를 내보내 주세요</span></div><div class="field" style="margin:0"><label>확인을 위해 <b>영구 삭제</b>라고 입력해 주세요</label><input class="input" id="pg-c" autocomplete="off"></div>`,actions:[{label:'취소',act:'closeModal'},{label:'현장 기록 내보내기',act:'boardCsv'},{label:'영구 삭제',act:'doPurge',cls:'dangerfill'}]});break;
     case 'doPurge':{const c=$('#pg-c');if(!c||c.value.trim()!=='영구 삭제'){toast("확인란에 '영구 삭제'라고 입력해 주세요",true);break;}
       opAdmin(()=>STORE.admin.purgeEvent(),'행사 데이터 영구 삭제','행사 데이터를 영구 삭제했어요');break;}
-    case 'page':S.page=t.dataset.p;render();window.scrollTo(0,0);break;
+    case 'page':S.page=t.dataset.p;setView('job');render();window.scrollTo(0,0);break;
     case 'clock':shiftClock(+t.dataset.d);S.lastMin=nowMin();keepScroll(render);break;
     case 'monRoom':S.monRoom=t.dataset.i==='all'?'all':+t.dataset.i;render();break;
     case 'conductToggle':{const id=t.dataset.id;const c=conductList().find(x=>x.id===id);if(!c)break;dbSet('conduct/'+id,c.done?null:{done:true,at:HM(nowMin()),by:ME.name});addLog(WHO,`행동 강령 ${c.done?'완료 취소':'완료'} · ${c.t} ${c.txt}`);keepScroll(render);break;}

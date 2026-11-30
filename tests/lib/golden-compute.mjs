@@ -28,7 +28,8 @@ async function inPage({ csvUrl, xlsxUrl, brokenCsvUrl, brokenXlsxUrl }) {
 
   dbSet('roster', { v: 1, file: 'f', labels: xl.res.labels, rows: xl.res.rows });
 
-  const tl = x => Object.assign({}, x, { it: x.it ? x.it.id : undefined });
+  /* pull·pulled 는 기준값을 만든 뒤에 더해진 항목이에요(마스터가 허용했을 때만 다음 시작을 당김) → 비교에서 빼고 tests/e2e-events.mjs 에서 따로 확인해요 */
+  const tl = x => { const o = Object.assign({}, x, { it: x.it ? x.it.id : undefined }); delete o.pull; delete o.pulled; return o; };
   const rooms = J.sched.rooms;
   out.J = { ready: J.ready, v: J.v, file: J.file, labels: clone(J.labels), arrive: clone(J.arrive), nos: J.roster.map(r => r.no) };
   out.rooms = clone(rooms);

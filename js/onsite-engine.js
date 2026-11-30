@@ -58,7 +58,7 @@ const EV_LIST_KEY='onsitebeta:v2:events:'+EV_MODE;
 /* 로컬 모드는 같은 브라우저의 마스터·운영자 탭이 같은 공고를 봐요 · 온라인 모드는 화면별로 기억해요 */
 const EV_SEL_KEY='onsitebeta:v2:ev:'+(EV_MODE==='local'?'local':'sb:'+EV_APP);
 /* date = 면접 시작일 · end = 면접 종료일 (하루짜리면 date 와 같아요 · 예전 자료처럼 비어 있으면 시작일로 봐요) */
-const evClean=e=>{const date=String(e.date||'').trim();let end=String(e.end||'').trim();if(!/^\d{4}\.\d{2}\.\d{2}$/.test(end)||end<date)end=date;return {code:String(e.code||''),title:String(e.title||'').trim(),org:String(e.org||'').trim(),date,end,place:String(e.place||'').trim()};};
+const evClean=e=>{const date=String(e.date||'').trim();let end=String(e.end||'').trim();if(!/^\d{4}\.\d{2}\.\d{2}$/.test(end)||end<date)end=date;return {code:String(e.code||''),title:String(e.title||'').trim(),org:String(e.org||'').trim(),date,end,place:String(e.place||'').trim(),opt:{gender:!!(e.opt&&e.opt.gender)}};};   // opt: 공고별 선택 기능 (gender = 성별 확인란 사용)
 function evAll(){
   let m={};try{const v=JSON.parse(localStorage.getItem(EV_LIST_KEY)||'{}');if(v&&typeof v==='object'&&!Array.isArray(v))m=v;}catch(e){}
   const out={};Object.keys(m).forEach(k=>{if(evValid(k)&&m[k]&&typeof m[k]==='object')out[k]=evClean(Object.assign({},m[k],{code:k}));});
@@ -69,7 +69,8 @@ function evSaveAll(m){try{localStorage.setItem(EV_LIST_KEY,JSON.stringify(m));}c
 /* 면접일이 늦은 공고부터 */
 function evList(){return Object.values(evAll()).sort((a,b)=>a.date<b.date?1:a.date>b.date?-1:natCmp(a.code,b.code));}
 function evGet(code){return evAll()[code]||(code===EV_BUILTIN.code?evClean(EV_BUILTIN):null);}
-function evPut(e){const m=evAll();m[e.code]=evClean(e);evSaveAll(m);if(e.code===CONFIG.code)return evApply();return false;}
+function evPut(e){const m=evAll();if(e.opt==null&&m[e.code])e=Object.assign({},e,{opt:m[e.code].opt});   // 선택 기능 설정은 따로 바꿀 때만 바뀌어요
+  m[e.code]=evClean(e);evSaveAll(m);if(e.code===CONFIG.code)return evApply();return false;}
 function evRemove(code){const m=evAll();delete m[code];evSaveAll(m);}
 /* 서버에서 받은 목록으로 통째로 바꿔요 (온라인 모드) · 지금 공고 정보가 달라졌으면 true */
 function evReplaceAll(list){const m={};(list||[]).forEach(e=>{if(e&&evValid(e.code))m[e.code]=evClean(e);});evSaveAll(m);return evApply();}
@@ -114,7 +115,9 @@ let EV_READY=false;   // 아래 J 가 만들어진 뒤부터 J 에도 반영해�
 function evApply(){
   const e=evGet(CONFIG.code)||EV_BUILTIN;const dow=evDow(e.date)||CONFIG.dow;
   const end=e.end&&e.end>e.date?e.end:e.date;
-  const changed=CONFIG.title!==e.title||CONFIG.org!==e.org||CONFIG.date!==e.date||CONFIG.dateEnd!==end||CONFIG.place!==e.place;
+  const useGender=!!(e.opt&&e.opt.gender);
+  const changed=CONFIG.title!==e.title||CONFIG.org!==e.org||CONFIG.date!==e.date||CONFIG.dateEnd!==end||CONFIG.place!==e.place||!!CONFIG.useGender!==useGender;
+  CONFIG.useGender=useGender;
   CONFIG.title=e.title;CONFIG.org=e.org;CONFIG.date=e.date;CONFIG.dateEnd=end;CONFIG.place=e.place;CONFIG.dow=dow;
   DATE_LABEL=evRange(e,true);
   if(EV_READY){J.name=CONFIG.title;J.org=CONFIG.org;}
@@ -172,30 +175,36 @@ function buildJ(){
   }
 }
 /* 실제 진행 계산: 불참이면 조 시간 비례 단축 · DELAY 는 이후 일정으로 전파 · 긴 빈 시간(점심 등)은 지연을 흡수 */
+/* 마스터가 그 조(면접)의 시작을 앞당기도록 허용했나요 · 행동 강령 기록과 같은 곳(conduct)에 'pull-<조 id>' 로 저장해요 */
+function pullAllowed(id){const d=typeof DB!=='undefined'&&DB&&DB.conduct?DB.conduct['pull-'+id]:null;return !!(d&&d.on);}
 function timeline(room,actual){
   const out=[];let prevE=null,prevPE=null;
   room.items.forEach(it=>{
     const n=it.members.length;const planLen=it.pe-it.ps;
     const attend=actual?it.members.filter(no=>A(no).status!=='불참').length:n;
     const len=actual?Math.round(planLen*attend/(n||1)):planLen;
-    let s=it.ps;
-    if(actual&&prevE!=null){const gap=Math.max(0,it.ps-prevPE);s=Math.max(it.ps,prevE+Math.min(gap,CONFIG.bufferMin));}
+    let s=it.ps,pull=0,pulled=false;
+    if(actual&&prevE!=null){const gap=Math.max(0,it.ps-prevPE);s=Math.max(it.ps,prevE+Math.min(gap,CONFIG.bufferMin));
+      /* 앞 면접이 일찍 끝나도(불참으로 조 면접시간이 줄어든 경우 등) 다음 시작은 자동으로 당기지 않아요.
+         마스터가 그 조에 '당기기 허용'을 눌렀을 때만, 원래 쉬는 간격을 지킨 채 앞당겨요. pull = 당길 수 있는 분 */
+      const early=prevE+gap;
+      if(early<it.ps){if(pullAllowed(it.id)){s=early;pulled=true;}else pull=it.ps-early;}}
     const delay=actual?sum(it.members.map(no=>+A(no).delay||0)):0;
     const e=s+len+delay;
     if(prevPE!=null&&it.ps-prevPE>=30)out.push({kind:'gap',s:actual&&prevE!=null?prevE:prevPE,e:s});
-    out.push({kind:'s',it,members:it.members,s,e,len,planLen,delay,attend,label:it.label,shift:s-it.ps,field:it.field});
+    out.push({kind:'s',it,members:it.members,s,e,len,planLen,delay,attend,label:it.label,shift:s-it.ps,field:it.field,pull,pulled});
     prevE=Math.max(prevE??0,e);prevPE=it.pe;
   });
   return out;
 }
 const sessions=(room,actual)=>timeline(room,actual).filter(x=>x.kind==='s');
-const stepAt=(x,k)=>x.it.steps[k]?HM(T(x.it.steps[k])+Math.max(0,x.shift)):'';
+const stepAt=(x,k)=>x.it.steps[k]?HM(T(x.it.steps[k])+(x.pulled?x.shift:Math.max(0,x.shift))):'';
 function roomDelay(room){const L=sessions(room,true);const last=L[L.length-1];return last?last.e-last.it.pe:0;}
 
 /* ---------- 엑셀·CSV 읽기 ---------- */
 const COLMAP=[['no',/^수험번호/],['room',/^면접실$|^실$|^면접장/],['day',/^일차/],['grp',/^조구분|^조$/],['ino',/^면접번호/],['arrive',/^집결|^도착/],
   ['prepMove',/^준비실이동/],['prepStart',/^준비시작/],['roomMove',/^면접실이동/],['start',/^면접시작|^시작/],['end',/^면접종료|^종료/],
-  ['name',/^이름|^성명/],['field',/^모집분야|^지원분야|^분야/],['phone',/^연락처|^휴대폰|^전화/],['phone2',/^비상연락처/]];
+  ['name',/^이름|^성명/],['gender',/^성별/],['field',/^모집분야|^지원분야|^분야/],['phone',/^연락처|^휴대폰|^전화/],['phone2',/^비상연락처/]];
 const REQ_COLS={no:'수험번호',name:'이름',room:'면접실',start:'면접시작',end:'면접종료'};
 function toHM(v){
   if(v==null||v==='')return '';
@@ -224,6 +233,7 @@ function parseTimetable(table){
     if(!r.no){errors.push(`${ln}행 · 수험번호 없음`);continue;}
     if(!r.name)errors.push(`${ln}행 · ${r.no} 이름 없음`);
     if(!r.room)errors.push(`${ln}행 · ${r.no} 면접실 없음`);
+    if(idx.gender!=null){const gd=s('gender');r.gender=/^(남|M)/i.test(gd)?'남':/^(여|F)/i.test(gd)?'여':'';}   // 성별 열이 있을 때만 (선택)
     let bad=false;['arrive','prepMove','prepStart','roomMove','start','end'].forEach(k=>{const t=toHM(g(k));if(t===null){bad=true;errors.push(`${ln}행 · ${r.no} ${k==='start'?'면접시작':k==='end'?'면접종료':'시각'} 형식 오류 (${String(g(k)).slice(0,12)})`);}r[k]=t||'';});
     if(!bad){if(!r.start||!r.end)errors.push(`${ln}행 · ${r.no} 면접시작·종료 시각 없음`);else if(T(r.end)<=T(r.start))errors.push(`${ln}행 · ${r.no} 종료가 시작보다 빨라요`);}
     if(seen[r.no]){errors.push(`${ln}행 · 수험번호 ${r.no} 중복 (${seen[r.no]}행)`);continue;}

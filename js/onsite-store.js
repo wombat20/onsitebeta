@@ -34,7 +34,8 @@ let builtV=-1;
 function applyDB(){
   const v=DB.roster?(+DB.roster.v||1):0;if(v!==builtV){builtV=v;buildJ();}
   J.roster.forEach(r=>{const a=J.apps[r.no];const d=(DB.apps||{})[r.no]||{};
-    a.status=CONFIG.statuses.includes(d.status)?d.status:'';a.device=d.device==null?'':String(d.device);a.inR=!!d.inR;a.outR=!!d.outR;a.fee=!!d.fee;a.delay=+d.delay||0;a.note=d.note||'';a.ck=d.ck||null;});
+    a.status=CONFIG.statuses.includes(d.status)?d.status:'';a.device=d.device==null?'':String(d.device);a.inR=!!d.inR;a.outR=!!d.outR;a.fee=!!d.fee;a.delay=+d.delay||0;a.note=d.note||'';a.ck=d.ck||null;
+    const g=d.gender==='남'||d.gender==='여'?d.gender:(d.gender===''?'':(r.gender||''));if(g||CONFIG.useGender)a.gender=g;else delete a.gender;});   // 성별(확인란을 쓸 때만): 현장에서 고른 값 → 없으면 엑셀의 성별 열
 }
 function setIn(o,path,val){
   const ks=String(path).split('/').filter(Boolean);let c=o;
@@ -114,6 +115,12 @@ const EVENTS={
     e=evClean(Object.assign({},e,{code:CONFIG.code}));const err=evCheck(e,false);if(err)return {ok:false,message:err};
     if(STORE.mode==='sb')return STORE.admin?STORE.admin.updateEvent(e):{ok:false,message:'온라인 모드 파일을 불러오지 못했어요 · 새로고침해 주세요'};
     evPut(e);fireDB();return {ok:true};
+  },
+  /* 공고별 선택 기능 켜고 끄기 (예: gender = 성별 확인란) */
+  async setOpt(k,v){
+    const e=EVENTS.current();const opt=Object.assign({},e.opt||{},{[k]:!!v});
+    if(STORE.mode==='sb'){if(!STORE.admin)return {ok:false,message:'온라인 모드 파일을 불러오지 못했어요 · 새로고침해 주세요'};const r=await STORE.admin.setEventOpt(opt);if(!r.ok)return r;}
+    evPut(Object.assign({},e,{opt}));fireDB();return {ok:true};
   },
   async remove(){
     const code=CONFIG.code;

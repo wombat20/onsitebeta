@@ -96,7 +96,7 @@ function toMe(m){return m?{userId:m.user_id,id:m.login_id,eventCode:m.event_code
 function toAcc(m,temp){const a={ev:m.event_code,name:m.name,role:m.role||'',phone:m.phone||'',mustChange:!!m.must_change,lastLogin:fmtTs(m.last_login),lastAt:m.last_login||'',createdAt:fmtTs(m.created_at),kind:m.kind,userId:m.user_id};if(temp)a.temp=temp;if(m.disabled)a.disabled=true;return a;}
 /* ---------- 공고(행사) ----------
    내가 볼 수 있는 공고 목록(서버가 계정별로 걸러 줘요)을 받아 이 기기의 목록을 바꿔요 */
-const evFromRow=r=>({code:r.code,title:r.title||'',org:r.org||'',date:r.event_date||'',end:r.event_end||'',place:r.place||''});
+const evFromRow=r=>({code:r.code,title:r.title||'',org:r.org||'',date:r.event_date||'',end:r.event_end||'',place:r.place||'',opt:r.opts&&typeof r.opts==='object'?r.opts:undefined});
 async function loadEvents(){
   const r=await sb.from('events').select('*');
   if(r.error){const e=new Error(r.error.message);e.status=errStatus(r);throw e;}
@@ -192,6 +192,8 @@ const ADMIN={
   async evCall(action,body){const r=await callFn(action,body);if(!r.ok&&r.error==='bad_action')r.message='서버가 아직 공고 추가 기능으로 업데이트되지 않았어요 · 관리자에게 서버 반영을 요청해 주세요';return r;},
   async createEvent(e){const r=await ADMIN.evCall('create_event',{code:e.code,title:e.title,org:e.org,date:e.date,end:e.end,place:e.place});if(r.ok){evPut(e);loadEvents().catch(()=>{});}return r;},
   async updateEvent(e){const r=await ADMIN.evCall('update_event',{event_code:EV,title:e.title,org:e.org,date:e.date,end:e.end,place:e.place});if(r.ok){evPut(e);fireDB();}return r;},
+  /* 공고별 선택 기능(성별 확인란 등) · 마스터만 바꿀 수 있어요(서버 권한) */
+  async setEventOpt(opt){try{const r=await sb.from('events').update({opts:opt}).eq('code',EV).select('code');if(r.error||!(r.data||[]).length)return {ok:false,message:'설정을 저장하지 못했어요 · 잠시 후 다시 시도해 주세요'};return {ok:true};}catch(e){return {ok:false,message:'서버에 연결하지 못했어요 · 잠시 후 다시 시도해 주세요'};}},
   async deleteEvent(){const r=await ADMIN.evCall('delete_event',{event_code:EV});if(r.ok){OUT.drop(()=>true,true);stopSync();try{localStorage.removeItem(STORE_KEY);localStorage.removeItem(OUTBOX_KEY());}catch(e){}evRemove(EV);}return r;},
 };
 STORE.admin=ADMIN;
@@ -281,7 +283,7 @@ STORE.remote={
     if((ks[0]==='conduct'||ks[0]==='extra')&&ks.length===2){OUT.push({t:'kv',table:ks[0],id:ks[1],data:val==null?null:val});return;}
     if((ks[0]==='conduct'||ks[0]==='extra')&&ks.length>2){const cur=((DB[ks[0]]||{})[ks[1]])||null;OUT.push({t:'kv',table:ks[0],id:ks[1],data:cur});return;}
     if(ks[0]==='apps'&&ks[1]){
-      if(ks.length===2){const cur=(DB.apps||{})[ks[1]]||{};const patch=Object.assign({},val||{});['status','device','inR','outR','fee','delay','note','ck'].forEach(k=>{if(!(k in patch))patch[k]=null;});delete patch._ts;const p=val==null?Object.fromEntries(Object.keys(cur).filter(k=>k!=='_ts').map(k=>[k,null])):patch;OUT.push({t:'app',no:ks[1],patch:p,ts:stampTs(p)});}
+      if(ks.length===2){const cur=(DB.apps||{})[ks[1]]||{};const patch=Object.assign({},val||{});['status','device','inR','outR','fee','delay','note','ck','gender'].forEach(k=>{if(!(k in patch))patch[k]=null;});delete patch._ts;const p=val==null?Object.fromEntries(Object.keys(cur).filter(k=>k!=='_ts').map(k=>[k,null])):patch;OUT.push({t:'app',no:ks[1],patch:p,ts:stampTs(p)});}
       else OUT.push({t:'app',no:ks[1],patch:{[ks[2]]:val==null?null:val},ts:stampTs({[ks[2]]:1})});
       return;
     }
@@ -309,7 +311,7 @@ function accountsFrom(members,secrets){
 }
 let again=false;   // 동기화 중에 새 변경 신호가 오면 끝난 뒤 한 번 더
 /* 서버가 알려준 지금 공고의 이름·기관·면접일·장소 (마스터가 고치면 운영자 화면에도 반영) · 달라졌으면 true */
-function seenEvent(e){if(!e||typeof e.title!=='string')return false;return evPut({code:EV,title:e.title,org:e.org||'',date:e.event_date||'',end:e.event_end||'',place:e.place||''});}
+function seenEvent(e){if(!e||typeof e.title!=='string')return false;return evPut({code:EV,title:e.title,org:e.org||'',date:e.event_date||'',end:e.event_end||'',place:e.place||'',opt:e.opts&&typeof e.opts==='object'?e.opts:undefined});}
 const ackedAfter=(k,started)=>(OUT.ackAt[k]||0)>started;
 function applyApp(no,data,started){
   if(started&&ackedAfter('app:'+no,started)){again=true;return false;}

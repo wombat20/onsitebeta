@@ -110,6 +110,42 @@ try {
     assert(t.includes('2차면접') && t.includes('2027.03.09'), t);
   });
 
+  await step('조별 면접: 불참이면 조 면접시간만 자동으로 줄고, 다음 조 시작은 마스터가 허용해야 당겨져요', async () => {
+    const mk = (no, grp, start, end) => ({ no, name: '테스트' + no, field: '행정', phone: '', room: '1면접실', day: '', grp, ino: no, arrive: '09:20', prepMove: '', prepStart: '', roomMove: '', start, end });
+    await m.evaluate(rows => { dbSet('roster', { v: Date.now(), file: 't', labels: {}, rows }); }, [mk('P1', 'B1', '10:00', '10:25'), mk('P2', 'B1', '10:00', '10:25'), mk('P3', 'B1', '10:00', '10:25'), mk('P4', 'B2', '10:30', '10:55'), mk('P5', 'B3', '11:00', '11:25')]);
+    const view = () => m.evaluate(() => sessions(J.sched.rooms[0], true).map(x => ({ l: x.label, s: HM(x.s), e: HM(x.e), len: x.len, pull: x.pull, pulled: x.pulled })));
+    await m.evaluate(() => { setApp('P1', { status: '불참' }, 'test', ''); });
+    let v = await view();
+    assert(v[0].len === 17 && v[0].e === '10:17' && v[1].s === '10:30' && v[1].pull === 8 && !v[1].pulled && v[2].s === '11:00' && v[2].pull === 0, '허용 전: ' + JSON.stringify(v));
+    await m.click('[data-act="page"][data-p="monitor"]');
+    await m.click('[data-act="pullOn"]');
+    v = await view();
+    assert(v[1].s === '10:22' && v[1].e === '10:47' && v[1].pulled && v[2].s === '11:00' && v[2].pull === 8, '허용 후(B2만 당겨지고 B3 는 다시 허용 필요): ' + JSON.stringify(v));
+    await shot(m, 'events-pull.png');
+    await m.click('[data-act="pullOff"]');
+    v = await view();
+    assert(v[1].s === '10:30' && !v[1].pulled && v[1].pull === 8, '취소 후: ' + JSON.stringify(v));
+  });
+
+  await step('성별 확인란: 꺼져 있으면 안 보이고, 켜면 표에 성별 칸이 생겨요 · 다시 끌 수 있어요', async () => {
+    assert(await m.locator('[data-app$=":gender"]').count() === 0, '기본은 꺼짐');
+    await m.click('[data-act="page"][data-p="admin"]');
+    await m.check('[data-opt="gender"]');
+    await m.waitForFunction(() => CONFIG.useGender === true);
+    await m.click('[data-act="page"][data-p="monitor"]');
+    assert(await m.locator('[data-app$=":gender"]').count() === 5, '성별 칸 5개');
+    await m.selectOption('[data-app="P2:gender"]', '여');
+    assert(await m.evaluate(() => A('P2').gender === '여' && DB.apps.P2.gender === '여'), '성별 저장');
+    await m.reload(); await waitCode(m, 'E270302');
+    assert(await m.evaluate(() => CONFIG.useGender === true && A('P2').gender === '여'), '새로고침 뒤 유지');
+    await m.click('[data-act="page"][data-p="admin"]');
+    await m.uncheck('[data-opt="gender"]');
+    await m.waitForFunction(() => CONFIG.useGender === false);
+    await m.click('[data-act="page"][data-p="monitor"]');
+    assert(await m.locator('[data-app$=":gender"]').count() === 0, '끄면 다시 안 보임');
+    await m.evaluate(() => { dbSet('roster', null); });
+  });
+
   await step('같은 브라우저의 운영자 화면도 같은 공고를 열어요 (로컬 모드)', async () => {
     const o = watch(await ctx.newPage(), 'local-operator');
     await o.setViewportSize({ width: 390, height: 844 });

@@ -238,7 +238,7 @@ try {
     const rows = () => m.locator('#st-rows .strow').evaluateAll(L => L.map(e => [e.dataset.name, e.dataset.t, e.dataset.in, e.dataset.miss, e.dataset.call, e.dataset.wait].join('|')));
     let r = await rows();
     assert(r.join(' / ') === '행정 5급|3|2|1|0|0 / 전산 6급|2|0|1|0|1', '분야별 요약: ' + r.join(' / '));
-    assert((await m.locator('#view svg[role="img"]').getAttribute('aria-label')) === '접수율 40%' && (await m.locator('#view').innerText()).includes('전체 5명 중 2명 접수'), '전체 요약(도넛·문장)');
+    assert((await m.locator('#view svg[role="img"]').getAttribute('aria-label')) === '접수율 40%' && (await m.locator('#view .kpis .kpi').first().innerText()).replace(/\s+/g, '') === '접수/전체2/5명', '전체 요약(도넛·숫자 줄)');
     await m.click('[data-act="stSet"][data-k="stBy"][data-v="room"]');
     r = await rows(); assert(r.join() === 'A|5|2|2|0|1', '면접실별 요약: ' + r.join());
     await m.click('[data-act="stSet"][data-k="stLv"][data-v="det"]');

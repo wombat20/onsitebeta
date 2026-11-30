@@ -35,7 +35,8 @@ function applyDB(){
   const v=DB.roster?(+DB.roster.v||1):0;if(v!==builtV){builtV=v;buildJ();}
   (J.all||J.roster).forEach(r=>{const a=J.apps[r.no];const d=(DB.apps||{})[r.no]||{};
     a.status=CONFIG.statuses.includes(d.status)?d.status:'';a.device=d.device==null?'':String(d.device);a.inR=!!d.inR;a.outR=!!d.outR;a.fee=!!d.fee;a.delay=+d.delay||0;a.note=d.note||'';a.ck=d.ck||null;
-    const g=d.gender==='남'||d.gender==='여'?d.gender:(d.gender===''?'':(r.gender||''));if(g||CONFIG.useGender)a.gender=g;else delete a.gender;});   // 성별(확인란을 쓸 때만): 현장에서 고른 값 → 없으면 엑셀의 성별 열
+    const g=d.gender==='남'||d.gender==='여'?d.gender:(d.gender===''?'':(r.gender||''));if(g||CONFIG.useGender)a.gender=g;else delete a.gender;
+    if(d.cx||CONFIG.customField)a.cx=d.cx||'';else delete a.cx;});   // cx: 직접 추가한 항목의 값   // 성별(확인란을 쓸 때만): 현장에서 고른 값 → 없으면 엑셀의 성별 열
 }
 function setIn(o,path,val){
   const ks=String(path).split('/').filter(Boolean);let c=o;
@@ -56,6 +57,21 @@ function setApp(no,patch,who,txt){
   if(STORE.remote)STORE.remote.patchApp(no,patch);
   if(txt)addLog(who,txt);
   return true;
+}
+/* 조별 면접은 입실·퇴실·DELAY 를 조 단위로 하나만 기록해요 (불참자는 빼고 조 전체에 같이 적용)
+   x = timeline 의 한 면접 · DELAY 는 조 대표(첫 번째) 한 사람에게만 저장해 합계가 곧 조 지연이 되게 해요 */
+const grpMembers=x=>x.members.filter(no=>A(no).status!=='불참');
+const grpFlag=(x,k)=>{const m=grpMembers(x);return m.length>0&&m.every(no=>!!A(no)[k]);};
+const grpDelay=x=>sum(x.members.map(no=>+A(no).delay||0));
+function setGrpFlag(x,k,v,who){
+  if(STORE.blocked)return false;
+  grpMembers(x).forEach(no=>{if(!!A(no)[k]!==v)setApp(no,{[k]:v});});
+  addLog(who,`${x.label} ${k==='inR'?'입실':'퇴실'} ${v?'체크':'해제'} (조 전체)`);return true;
+}
+function setGrpDelay(x,v,who){
+  if(STORE.blocked)return false;
+  x.members.forEach((no,i)=>{const want=i===0?v:0;if((+A(no).delay||0)!==want)setApp(no,{delay:want});});
+  addLog(who,`${x.label} DELAY ${v}분 (조 전체)`);return true;
 }
 function addLog(who,txt){
   if(STORE.blocked)return false;
@@ -118,7 +134,7 @@ const EVENTS={
   },
   /* 공고별 선택 기능 켜고 끄기 (예: gender = 성별 확인란) */
   async setOpt(k,v){
-    const e=EVENTS.current();const opt=Object.assign({},e.opt||{},{[k]:!!v});
+    const e=EVENTS.current();const opt=Object.assign({},e.opt||{},{[k]:k==='custom'?String(v||'').trim().slice(0,12):!!v});
     if(STORE.mode==='sb'){if(!STORE.admin)return {ok:false,message:'온라인 모드 파일을 불러오지 못했어요 · 새로고침해 주세요'};const r=await STORE.admin.setEventOpt(opt);if(!r.ok)return r;}
     evPut(Object.assign({},e,{opt}));fireDB();return {ok:true};
   },

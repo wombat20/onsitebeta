@@ -58,7 +58,7 @@ const EV_LIST_KEY='onsitebeta:v2:events:'+EV_MODE;
 /* 로컬 모드는 같은 브라우저의 마스터·운영자 탭이 같은 공고를 봐요 · 온라인 모드는 화면별로 기억해요 */
 const EV_SEL_KEY='onsitebeta:v2:ev:'+(EV_MODE==='local'?'local':'sb:'+EV_APP);
 /* date = 면접 시작일 · end = 면접 종료일 (하루짜리면 date 와 같아요 · 예전 자료처럼 비어 있으면 시작일로 봐요) */
-const evClean=e=>{const date=String(e.date||'').trim();let end=String(e.end||'').trim();if(!/^\d{4}\.\d{2}\.\d{2}$/.test(end)||end<date)end=date;return {code:String(e.code||''),title:String(e.title||'').trim(),org:String(e.org||'').trim(),date,end,place:String(e.place||'').trim(),opt:{gender:!!(e.opt&&e.opt.gender)}};};   // opt: 공고별 선택 기능 (gender = 성별 확인란 사용)
+const evClean=e=>{const date=String(e.date||'').trim();let end=String(e.end||'').trim();if(!/^\d{4}\.\d{2}\.\d{2}$/.test(end)||end<date)end=date;return {code:String(e.code||''),title:String(e.title||'').trim(),org:String(e.org||'').trim(),date,end,place:String(e.place||'').trim(),opt:{gender:!!(e.opt&&e.opt.gender),fee:!(e.opt&&e.opt.fee===false),custom:String((e.opt&&e.opt.custom)||'').trim().slice(0,12)}};};   // opt: 공고별 현장 기록 항목 (gender 성별 · fee 면접비 · custom 직접 추가한 항목 이름)
 function evAll(){
   let m={};try{const v=JSON.parse(localStorage.getItem(EV_LIST_KEY)||'{}');if(v&&typeof v==='object'&&!Array.isArray(v))m=v;}catch(e){}
   const out={};Object.keys(m).forEach(k=>{if(evValid(k)&&m[k]&&typeof m[k]==='object')out[k]=evClean(Object.assign({},m[k],{code:k}));});
@@ -115,9 +115,9 @@ let EV_READY=false;   // 아래 J 가 만들어진 뒤부터 J 에도 반영해�
 function evApply(){
   const e=evGet(CONFIG.code)||EV_BUILTIN;const dow=evDow(e.date)||CONFIG.dow;
   const end=e.end&&e.end>e.date?e.end:e.date;
-  const useGender=!!(e.opt&&e.opt.gender);
-  const changed=CONFIG.title!==e.title||CONFIG.org!==e.org||CONFIG.date!==e.date||CONFIG.dateEnd!==end||CONFIG.place!==e.place||!!CONFIG.useGender!==useGender;
-  CONFIG.useGender=useGender;
+  const o=evClean(e).opt;
+  const changed=CONFIG.title!==e.title||CONFIG.org!==e.org||CONFIG.date!==e.date||CONFIG.dateEnd!==end||CONFIG.place!==e.place||!!CONFIG.useGender!==o.gender||CONFIG.useFee!==o.fee||(CONFIG.customField||'')!==o.custom;
+  CONFIG.useGender=o.gender;CONFIG.useFee=o.fee;CONFIG.customField=o.custom;   // 성별 · 면접비 · 직접 추가 항목(이름)
   CONFIG.title=e.title;CONFIG.org=e.org;CONFIG.date=e.date;CONFIG.dateEnd=end;CONFIG.place=e.place;CONFIG.dow=dow;
   DATE_LABEL=evRange(e,true);
   if(EV_READY){J.name=CONFIG.title;J.org=CONFIG.org;}
@@ -344,6 +344,8 @@ function conductList(){
 function lateConduct(now){return conductList().filter(c=>!c.done&&T(c.t)<now);}
 function soonConduct(now){return conductList().filter(c=>!c.done&&T(c.t)>=now&&T(c.t)-now<=10);}
 
+/* 조(면접) id 로 찾기 */
+function sessById(id){for(const rm of J.sched.rooms){for(const x of sessions(rm,true)){if(x.it.id===id)return{x,room:rm};}}return null;}
 function sessionOf(no){for(const rm of J.sched.rooms){for(const x of sessions(rm,true)){if(x.members.includes(no))return{x,room:rm};}}return null;}
 const stLabel=s=>s||'공란';
 function statusCls(s){return s==='접수'?'pri':s==='연락중'?'err':s==='불참'?'mute':s==='접수예정'?'warn':'';}

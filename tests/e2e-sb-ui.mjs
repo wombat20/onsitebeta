@@ -111,7 +111,7 @@ try {
   // 6. 마스터 DELAY → 운영자 반영
   const before = await O.evaluate(n => sessionOf(n).x.s, nos[3]);
   const firstOfRoom = await M.evaluate(n => { const s = sessionOf(n); return s.room.items[0].members[0]; }, nos[3]);
-  await M.evaluate(n => { const el = document.querySelector(`[data-app="${n}:delay"]`); el.value = '10'; el.dispatchEvent(new Event('change', { bubbles: true })); }, firstOfRoom);
+  await M.evaluate(n => { const el = document.querySelector(`[data-app="${n}:delay"]`) || document.querySelector(`[data-grpdelay="${sessionOf(n).x.it.id}"]`); el.value = '10'; el.dispatchEvent(new Event('change', { bubbles: true })); }, firstOfRoom);
   ok('마스터 DELAY 10 → 운영자 일정 이동', await until(O, a => sessionOf(a.n).x.s > a.before, { n: nos[3], before }), `${firstOfRoom}`);
 
   // 7. 역할 변경 → 운영자 마이 갱신

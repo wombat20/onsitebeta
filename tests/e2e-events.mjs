@@ -173,23 +173,50 @@ try {
     await m.evaluate(r => { dbSet('apps/2026-0001', null); dbSet('roster', r); }, keep);
   });
 
-  await step('성별 확인란: 꺼져 있으면 안 보이고, 켜면 표에 성별 칸이 생겨요 · 다시 끌 수 있어요', async () => {
-    assert(await m.locator('[data-app$=":gender"]').count() === 0, '기본은 꺼짐');
-    await m.click('[data-act="page"][data-p="admin"]');
-    await m.check('[data-opt="gender"]');
-    await m.waitForFunction(() => CONFIG.useGender === true);
+  await step('항목 설정: 성별·면접비 켜고 끄기 · 직접 추가 항목(거주지) · 현장 운영에서 바로 열기', async () => {
     await m.click('[data-act="page"][data-p="monitor"]');
-    assert(await m.locator('[data-app$=":gender"]').count() === 5, '성별 칸 5개');
+    const heads = () => m.locator('table.board thead th').allInnerTexts();
+    let h = await heads();
+    assert(!h.includes('성별') && h.includes('면접비') && !h.includes('거주지'), '기본: ' + h.join());
+    await m.click('[data-act="optOpen"]');
+    await m.check('#op-g'); await m.uncheck('#op-f'); await m.fill('#op-c', '거주지');
+    await m.click('[data-act="optSave"]');
+    await m.waitForFunction(() => CONFIG.useGender === true && CONFIG.useFee === false && CONFIG.customField === '거주지' && !document.querySelector('.modal'));
+    h = await heads();
+    assert(h.includes('성별') && !h.includes('면접비') && h.includes('거주지'), '설정 후: ' + h.join());
     await m.selectOption('[data-app="P2:gender"]', '여');
-    assert(await m.evaluate(() => A('P2').gender === '여' && DB.apps.P2.gender === '여'), '성별 저장');
+    await m.fill('[data-app="P4:cx"]', '서울 마포'); await m.locator('[data-app="P4:cx"]').blur();
+    assert(await m.evaluate(() => A('P2').gender === '여' && DB.apps.P4.cx === '서울 마포'), '값 저장');
     await m.reload(); await waitCode(m, 'E270302');
-    assert(await m.evaluate(() => CONFIG.useGender === true && A('P2').gender === '여'), '새로고침 뒤 유지');
-    await m.click('[data-act="page"][data-p="admin"]');
-    await m.uncheck('[data-opt="gender"]');
-    await m.waitForFunction(() => CONFIG.useGender === false);
+    assert(await m.evaluate(() => CONFIG.useGender && !CONFIG.useFee && CONFIG.customField === '거주지' && A('P2').gender === '여' && A('P4').cx === '서울 마포'), '새로고침 뒤 유지');
+    await m.click('[data-act="page"][data-p="admin"]'); await m.click('[data-act="optOpen"]');
+    await m.uncheck('#op-g'); await m.check('#op-f'); await m.fill('#op-c', '');
+    await m.click('[data-act="optSave"]');
+    await m.waitForFunction(() => !CONFIG.useGender && CONFIG.useFee && !CONFIG.customField);
     await m.click('[data-act="page"][data-p="monitor"]');
-    assert(await m.locator('[data-app$=":gender"]').count() === 0, '끄면 다시 안 보임');
-    await m.evaluate(() => { dbSet('roster', null); });
+    h = await heads();
+    assert(!h.includes('성별') && h.includes('면접비') && !h.includes('거주지'), '되돌린 뒤: ' + h.join());
+  });
+
+  await step('조별 면접은 입실·퇴실·DELAY 가 조에 하나 · 개별 면접은 사람마다', async () => {
+    // 지금 명단: B1조(P1 불참·P2·P3) · B2조(P4) · B3조(P5) → P4·P5 는 한 명짜리라 사람마다
+    assert(await m.locator('[data-grpchk$=":inR"]').count() === 1 && await m.locator('[data-grpdelay]').count() === 1 && await m.locator('[data-appchk$=":inR"]').count() === 2, '칸 개수');
+    await m.check('[data-grpchk$=":inR"]');
+    let st = await m.evaluate(() => ['P1', 'P2', 'P3'].map(n => !!A(n).inR));
+    assert(st.join() === 'false,true,true', '조 전체 입실(불참 제외): ' + st.join());
+    await m.fill('[data-grpdelay]', '6'); await m.locator('[data-grpdelay]').blur();
+    st = await m.evaluate(() => ({ d: ['P1', 'P2', 'P3'].map(n => +A(n).delay || 0), s: sessions(J.sched.rooms[0], true).map(x => [x.label, x.delay, HM(x.e)]) }));
+    assert(st.d.join() === '6,0,0' && st.s[0][1] === 6 && st.s[0][2] === '10:23', '조 DELAY 6분(대표 1명에만 저장): ' + JSON.stringify(st));
+    const o = watch(await ctx.newPage(), 'local-operator-grp');
+    await o.setViewportSize({ width: 390, height: 844 });
+    await o.goto(`${BASE}/beta-operator.html?local=1&t=10:00`);
+    await o.waitForFunction(() => typeof J !== 'undefined' && J.ready);
+    await o.evaluate(() => { S.sheet = { type: 'app', no: 'P3' }; });
+    const og = await o.evaluate(() => { const so = sessionOf('P3'); setGrpFlag(so.x, 'outR', true, 't'); setGrpDelay(so.x, 9, 't'); return { out: ['P1', 'P2', 'P3'].map(n => !!A(n).outR), d: grpDelay(sessionOf('P3').x) }; });
+    assert(og.out.join() === 'false,true,true' && og.d === 9, JSON.stringify(og));
+    await o.close();
+    await m.waitForFunction(() => grpDelay(sessionOf('P2').x) === 9 && A('P2').outR === true);   // 운영자 변경이 마스터에도
+    await m.evaluate(() => { ['P1', 'P2', 'P3', 'P4', 'P5'].forEach(n => dbSet('apps/' + n, null)); dbSet('roster', null); });
   });
 
   await step('같은 브라우저의 운영자 화면도 같은 공고를 열어요 (로컬 모드)', async () => {
@@ -270,6 +297,7 @@ try {
     if (p === '/rest/v1/members') return req.method() === 'GET' ? json(req.headers().accept?.includes('vnd.pgrst.object') ? meRow : [meRow]) : json([]);
     if (p === '/rest/v1/events') {
       const code = (u.searchParams.get('code') || '').replace('eq.', '');
+      if (req.method() === 'PATCH') { const e = server.held.includes(code) ? server.events[code] : null; if (!e) return json([]); if (body.opts) e.opts = body.opts; server.calls.push({ action: 'patch_opts', code, opts: body.opts }); return json([{ code }]); }
       const rows = server.held.map(c => server.events[c]);
       if (code) { const e = server.held.includes(code) ? server.events[code] : null; return json(e ? { reset_at: e.reset_at } : null); }
       return json(rows);
@@ -277,9 +305,13 @@ try {
     if (p === '/rest/v1/rpc/sync_pull') {
       server.pulls.push(body.p_ev);
       const e = server.held.includes(body.p_ev) ? server.events[body.p_ev] : null;
-      return json({ now: new Date().toISOString(), event: e && { reset_at: e.reset_at, title: e.title, org: e.org, event_date: e.event_date, event_end: e.event_end, place: e.place }, roster: null, apps: [], conduct: [], extra: [], members: e ? [meRow] : [], secrets: [], log: [] });
+      return json({ now: new Date().toISOString(), event: e && { reset_at: e.reset_at, title: e.title, org: e.org, event_date: e.event_date, event_end: e.event_end, place: e.place, opts: e.opts || {} }, roster: null, apps: [], conduct: [], extra: [], members: e ? [meRow] : [], secrets: [], log: [] });
     }
-    if (p === '/rest/v1/roster') return json(null);
+    if (p === '/rest/v1/roster') {
+      if (req.method() === 'GET' && req.headers().accept?.includes('vnd.pgrst.object')) return json(server.roster && server.roster.event_code === (u.searchParams.get('event_code') || '').replace('eq.', '') ? server.roster : null);
+      if (req.method() === 'GET') return json(server.roster ? [{ event_code: server.roster.event_code, rows: server.roster.rows }] : []);
+      server.roster = Object.assign({ updated_at: new Date().toISOString() }, body); return json([], 201);
+    }
     if (p === '/rest/v1/log') return json([], req.method() === 'GET' ? 200 : 201);
     if (p === '/functions/v1/admin-ops') {
       server.calls.push(body);
@@ -329,6 +361,24 @@ try {
     const c = server.calls.filter(x => x.action === 'create_op').pop();
     assert(c && c.event_code === 'E270506' && r.ok === false, JSON.stringify([c, r]));
     assert(await M.evaluate(() => `${CONFIG.code}-S01` === 'E270506-S01'), '운영자 아이디 앞부분');
+  });
+
+  await step('온라인: 항목 설정(성별 켜기)이 서버에 저장되고 현장 운영 표에 성별 칸이 생겨요 · 동기화 뒤에도 유지', async () => {
+    const mk = (no, grp, start, end) => ({ no, name: '온라인' + no, field: '행정', phone: '', room: 'A', day: '', grp, ino: no, arrive: '', prepMove: '', prepStart: '', roomMove: '', start, end });
+    await M.evaluate(rows => { dbSet('roster', { v: Date.now(), file: 't', labels: {}, rows }); }, [mk('N1', 'G', '10:00', '10:20'), mk('N2', 'G', '10:00', '10:20'), mk('N3', '-', '10:25', '10:40')]);
+    await M.click('[data-act="page"][data-p="monitor"]');
+    assert(!(await M.locator('table.board thead th').allInnerTexts()).includes('성별'), '기본은 꺼짐');
+    await M.click('[data-act="optOpen"]'); await M.check('#op-g'); await M.click('[data-act="optSave"]');
+    await M.waitForFunction(() => CONFIG.useGender === true && !document.querySelector('.modal'), null, { timeout: 8000 });
+    const c = server.calls.filter(x => x.action === 'patch_opts').pop();
+    assert(c && c.code === 'E270506' && c.opts.gender === true, JSON.stringify(c));
+    assert((await M.locator('table.board thead th').allInnerTexts()).includes('성별') && await M.locator('[data-app$=":gender"]').count() === 3, '성별 칸 3개');
+    await M.evaluate(() => STORE.pull(true)); await M.evaluate(() => STORE.loadEvents());
+    assert(await M.evaluate(() => CONFIG.useGender === true), '동기화 뒤에도 유지');
+    await M.reload(); await waitCode(M, 'E270506');
+    await M.waitForFunction(() => J.ready && CONFIG.useGender === true, null, { timeout: 8000 });
+    await M.click('[data-act="page"][data-p="monitor"]');
+    assert(await M.locator('[data-app$=":gender"]').count() === 3, '새로고침 뒤에도 성별 칸');
   });
 
   await step('다른 마스터가 고친 공고 정보가 다음 동기화 때 반영돼요', async () => {

@@ -143,7 +143,9 @@ try {
   });
 
   await step('마스터: DELAY 10 → 운영자 화면 일정 밀림', async () => {
-    const inp = master.locator('input[data-app="T01-0001:delay"]');
+    /* 조별 면접의 DELAY 는 조에 하나 (조 대표 = 첫 번째 지원자에게 저장) */
+    const gid = await master.evaluate(() => sessionOf('T01-0001').x.it.id);
+    const inp = master.locator(`input[data-grpdelay="${gid}"]`);
     await inp.fill('10');
     await inp.press('Tab');
     await until(master, () => A('T01-0001').delay === 10);
@@ -200,7 +202,8 @@ try {
     await op.click('.sheet [data-act="closeSheet"]');
     await until(master, () => A('T02-0001').inR && A('T02-0001').outR && A('T02-0001').delay === 4 && A('T02-0001').note === '테스트 메모');
     await master.click('[data-act="monRoom"][data-i="1"]');
-    await until(master, () => document.querySelector('input[data-appchk="T02-0001:inR"]')?.checked === true && document.querySelector('input[data-app="T02-0001:delay"]')?.value === '4');
+    /* 조별 면접: 입실·DELAY 칸은 조에 하나 */
+    await until(master, () => { const id = sessionOf('T02-0001').x.it.id; return document.querySelector(`input[data-grpchk="${id}:inR"]`)?.checked === true && document.querySelector(`input[data-grpdelay="${id}"]`)?.value === '4'; });
     await op.click('#tabbar [data-t="board"]');
     await op.click('[data-act="noti"]');
     await op.locator('.sheet .sh-title', { hasText: '알림' }).waitFor();

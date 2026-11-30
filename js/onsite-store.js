@@ -33,7 +33,7 @@ const SYNC={on:STORE.mode==='sb',state:STORE.mode==='sb'?'connecting':'local',li
 let builtV=-1;
 function applyDB(){
   const v=DB.roster?(+DB.roster.v||1):0;if(v!==builtV){builtV=v;buildJ();}
-  J.roster.forEach(r=>{const a=J.apps[r.no];const d=(DB.apps||{})[r.no]||{};
+  (J.all||J.roster).forEach(r=>{const a=J.apps[r.no];const d=(DB.apps||{})[r.no]||{};
     a.status=CONFIG.statuses.includes(d.status)?d.status:'';a.device=d.device==null?'':String(d.device);a.inR=!!d.inR;a.outR=!!d.outR;a.fee=!!d.fee;a.delay=+d.delay||0;a.note=d.note||'';a.ck=d.ck||null;
     const g=d.gender==='남'||d.gender==='여'?d.gender:(d.gender===''?'':(r.gender||''));if(g||CONFIG.useGender)a.gender=g;else delete a.gender;});   // 성별(확인란을 쓸 때만): 현장에서 고른 값 → 없으면 엑셀의 성별 열
 }

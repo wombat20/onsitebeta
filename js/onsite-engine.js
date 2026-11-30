@@ -145,28 +145,51 @@ function stamp(){const d=new Date();return `${pad(d.getMonth()+1)}.${pad(d.getDa
    ===================================================================== */
 const STEP_LABEL={prepMove:'준비실 이동',prepStart:'준비 시작',roomMove:'면접실 이동'};
 function blankApp(){return{status:'',device:'',inR:false,outR:false,fee:false,delay:0,note:'',ck:null};}
-const J={name:CONFIG.title,org:CONFIG.org,ready:false,v:0,file:'',labels:{},roster:[],byNo:{},apps:{},arrive:{},sched:{rooms:[]}};
+const J={name:CONFIG.title,org:CONFIG.org,ready:false,v:0,file:'',labels:{},roster:[],byNo:{},apps:{},arrive:{},sched:{rooms:[]},all:[],days:[''],day:''};
 EV_READY=true;
 let CONDUCT_BASE=[];
 const shortField=f=>{const p=String(f||'').split('_');return p[p.length-1]||f||'';};
 const stepLabel=(k,room)=>((J.labels[k]||{})[room])||STEP_LABEL[k];
 function rosterRows(r){if(!r||!r.rows)return[];const rows=Array.isArray(r.rows)?r.rows:Object.keys(r.rows).sort((a,b)=>a-b).map(k=>r.rows[k]);return rows.filter(Boolean);}
+/* ---------- 일차 (여러 날 면접) ----------
+   시간표의 '일차' 열 값이 둘 이상이면 날마다 따로 보여요: J.all = 전체 명단 · J.roster / J.sched = 지금 고른 일차(J.day)만.
+   일차가 하나뿐이면(또는 열이 없으면) 예전과 똑같이 동작해요. n번째 일차의 날짜 = 면접 시작일 + (n-1)일 */
+let DAY_PICK=null;   // 사용자가 직접 고른 일차 (없으면 오늘에 해당하는 일차 → 첫 일차)
+const dayStoreKey=()=>'onsitebeta:day:'+CONFIG.code;
+const multiDay=()=>J.days.length>1;
+function dayDate(i){const d=String(CONFIG.date||'').match(/^(\d{4})\.(\d{2})\.(\d{2})$/);if(!d)return '';const x=new Date(+d[1],+d[2]-1,+d[3]+i);return `${x.getFullYear()}.${pad(x.getMonth()+1)}.${pad(x.getDate())}`;}
+/* 오늘이 몇 번째 일차인가요 (0부터 · 면접 기간 밖이면 -1) */
+function todayDayIdx(){const t=todayStr();for(let i=0;i<J.days.length;i++)if(dayDate(i)===t)return i;return -1;}
+function dayLabel(d){const i=J.days.indexOf(d);const dt=i>=0?dayDate(i):'';return (d||'일차 없음')+(dt?` ${+dt.slice(5,7)}.${+dt.slice(8)}(${evDow(dt)})`:'');}
+/* 고른 일차 기준의 '지금' · 오늘보다 앞선 일차는 모두 지난 것으로, 뒤 일차는 아직 시작 전으로 봐요 (면접 기간 밖이면 시계 그대로 = 테스트) */
+function viewNow(){if(!multiDay())return nowMin();const t=todayDayIdx(),i=J.days.indexOf(J.day);if(t<0||i===t)return nowMin();return i<t?24*60+1:-1;}
+function useDay(d){DAY_PICK=d;buildJ();if(typeof applyDB==='function')applyDB();}
+function setDay(d){try{sessionStorage.setItem(dayStoreKey(),d);}catch(e){}useDay(d);}
+/* 모든 일차를 차례로 계산해요 (내보내기용) · 끝나면 보던 일차로 돌아와요 */
+function eachDay(fn){if(!multiDay()){fn(J.day);return;}const keep=DAY_PICK,cur=J.day;J.days.forEach(d=>{useDay(d);fn(d);});useDay(cur);DAY_PICK=keep;}
 function buildJ(){
   const R0=(typeof DB!=='undefined'&&DB.roster)||null;const rows=rosterRows(R0);
   J.ready=rows.length>0;J.v=R0?+R0.v||0:0;J.file=R0?R0.file||'':'';J.labels=(R0&&R0.labels)||{};
-  J.roster=rows.map(x=>Object.assign({},x));J.byNo={};J.arrive={};
-  const apps={};J.roster.forEach(r=>{J.byNo[r.no]=r;apps[r.no]=J.apps[r.no]||blankApp();J.arrive[r.no]=r.arrive||HM(T(r.start)-40);});J.apps=apps;
+  J.all=rows.map(x=>Object.assign({},x));J.byNo={};J.arrive={};
+  const apps={};J.all.forEach(r=>{J.byNo[r.no]=r;apps[r.no]=J.apps[r.no]||blankApp();J.arrive[r.no]=r.arrive||HM(T(r.start)-40);});J.apps=apps;
+  J.days=[...new Set(J.all.map(r=>r.day||''))].sort(natCmp);if(!J.days.length)J.days=[''];
+  const multi=J.days.length>1;
+  if(!multi)J.day=J.days[0];
+  else{let d=DAY_PICK;if(d==null){try{d=sessionStorage.getItem(dayStoreKey());}catch(e){}}
+    if(!J.days.includes(d)){const t=todayDayIdx();d=J.days[t>=0?t:0];}J.day=d;}
+  J.roster=multi?J.all.filter(r=>(r.day||'')===J.day):J.all;
+  const dk=multi?J.day+'|':'';   // 일차가 여럿이면 조·행동 강령 id 에 일차를 넣어 날마다 따로 기록해요
   const rooms={};
   J.roster.forEach(r=>{const rm=rooms[r.room]||(rooms[r.room]={name:r.room,items:{}});
     const solo=!r.grp||r.grp==='-';const key=solo?'p:'+r.no:'g:'+r.grp+'@'+r.start;
-    const it=rm.items[key]||(rm.items[key]={kind:'s',id:'s'+hash(r.room+'|'+key).toString(36),grp:solo?'':r.grp,label:solo?(r['ino']||r.no):`${r.grp}조`,
+    const it=rm.items[key]||(rm.items[key]={kind:'s',id:'s'+hash(dk+r.room+'|'+key).toString(36),grp:solo?'':r.grp,label:solo?(r['ino']||r.no):`${r.grp}조`,
       members:[],ps:T(r.start),pe:T(r.end),steps:{prepMove:r.prepMove,prepStart:r.prepStart,roomMove:r.roomMove},field:r.field});
     it.members.push(r.no);});
   J.sched.rooms=Object.values(rooms).sort((a,b)=>natCmp(a.name,b.name)).map(rm=>({name:rm.name,items:Object.values(rm.items).sort((a,b)=>a.ps-b.ps||natCmp(a.label,b.label))}));
   CONDUCT_BASE=[];
-  if(J.ready){
-    const first=Math.min(...Object.values(J.arrive).map(T));
-    CONDUCT_BASE.push({id:'c-open',t:HM(first-10),txt:'지원자 접수 시작 · 신분증 확인',who:'접수'});
+  if(J.ready&&J.roster.length){
+    const first=Math.min(...J.roster.map(r=>T(J.arrive[r.no])));
+    CONDUCT_BASE.push({id:multi?'c-open-'+hash(J.day).toString(36):'c-open',t:HM(first-10),txt:'지원자 접수 시작 · 신분증 확인',who:'접수'});
     J.sched.rooms.forEach(rm=>rm.items.forEach(it=>{
       if(it.steps.prepMove)CONDUCT_BASE.push({id:`c-${it.id}-pm`,t:it.steps.prepMove,txt:`${rm.name} · ${it.label} ${stepLabel('prepMove',rm.name)} 안내`.replace('안내 안내','안내'),who:'인솔'});
       if(it.steps.roomMove)CONDUCT_BASE.push({id:`c-${it.id}-rm`,t:it.steps.roomMove,txt:`${rm.name} · ${it.label} 면접실 이동 안내`,who:'인솔'});
@@ -205,7 +228,8 @@ function roomDelay(room){const L=sessions(room,true);const last=L[L.length-1];re
 const COLMAP=[['no',/^수험번호/],['room',/^면접실$|^실$|^면접장/],['day',/^일차/],['grp',/^조구분|^조$/],['ino',/^면접번호/],['arrive',/^집결|^도착/],
   ['prepMove',/^준비실이동/],['prepStart',/^준비시작/],['roomMove',/^면접실이동/],['start',/^면접시작|^시작/],['end',/^면접종료|^종료/],
   ['name',/^이름|^성명/],['gender',/^성별/],['field',/^모집분야|^지원분야|^분야/],['phone',/^연락처|^휴대폰|^전화/],['phone2',/^비상연락처/]];
-const REQ_COLS={no:'수험번호',name:'이름',room:'면접실',start:'면접시작',end:'면접종료'};
+/* 수험번호·이름은 나중에 채워도 돼요: 수험번호가 비면 면접번호를 대신 쓰고, 다시 올릴 때 면접번호가 같으면 현장 기록을 그대로 이어요 */
+const REQ_COLS={room:'면접실',start:'면접시작',end:'면접종료'};
 function toHM(v){
   if(v==null||v==='')return '';
   if(v instanceof Date)return HM(v.getHours()*60+v.getMinutes());
@@ -217,21 +241,23 @@ function toHM(v){
 /* table: 2차원 배열(셀 병합은 미리 채움) → {rows, errors, warns, labels, stats} */
 function parseTimetable(table){
   const errors=[],warns=[];const norm=h=>String(h??'').replace(/\s+/g,'');
-  let hi=-1;for(let i=0;i<Math.min(table.length,15);i++){const r=(table[i]||[]).map(norm);if(r.some(c=>/^수험번호/.test(c))&&r.some(c=>/^(면접시작|시작)/.test(c))){hi=i;break;}}
+  let hi=-1;for(let i=0;i<Math.min(table.length,15);i++){const r=(table[i]||[]).map(norm);if(r.some(c=>/^(수험번호|면접번호)/.test(c))&&r.some(c=>/^(면접시작|시작)/.test(c))){hi=i;break;}}
   if(hi<0)return{rows:[],errors:['머리글 행을 찾지 못했어요 · 샘플 양식처럼 첫 줄 근처에 "수험번호", "면접시작" 열이 있어야 해요'],warns,labels:{}};
   const head=table[hi].map(norm);const idx={};const labels={};
   head.forEach((h,i)=>{const base=h.split('(')[0];const hit=COLMAP.find(([k,re])=>re.test(base));if(hit&&idx[hit[0]]==null)idx[hit[0]]=i;
     const raw=String(table[hi][i]??'');const pm=raw.match(/\(([^)]+?):\s*([^)]+)\)/);if(hit&&pm&&STEP_LABEL[hit[0]]){(labels[hit[0]]=labels[hit[0]]||{})[pm[1].trim()]=pm[2].trim();}});
   const miss=Object.keys(REQ_COLS).filter(k=>idx[k]==null);
-  if(miss.length)return{rows:[],errors:[`필수 열이 없어요: ${miss.map(k=>REQ_COLS[k]).join(', ')}`],warns,labels};
-  const rows=[];const seen={};let lastRoom='',lastDay='';
+  if(idx.no==null&&idx['ino']==null)miss.unshift('noOrIno');
+  if(miss.length)return{rows:[],errors:[`필수 열이 없어요: ${miss.map(k=>k==='noOrIno'?'수험번호 또는 면접번호':REQ_COLS[k]).join(', ')}`],warns,labels};
+  const rows=[];const seen={};let lastRoom='',lastDay='',noAuto=0,noName=0;
   for(let i=hi+1;i<table.length;i++){
     const c=table[i]||[];const g=k=>idx[k]==null?'':c[idx[k]];const s=k=>String(g(k)??'').trim();
-    if(!s('no')&&!s('name'))continue;
+    if(!s('no')&&!s('name')&&!s('ino'))continue;
     const ln=i+1;const r={no:s('no'),name:s('name'),room:s('room')||lastRoom,day:s('day')||lastDay,grp:s('grp'),ino:s('ino'),field:s('field'),phone:s('phone'),phone2:s('phone2')};
     lastRoom=r.room;lastDay=r.day;
-    if(!r.no){errors.push(`${ln}행 · 수험번호 없음`);continue;}
-    if(!r.name)errors.push(`${ln}행 · ${r.no} 이름 없음`);
+    if(!r.no&&r['ino']){r.no=r['ino'];noAuto++;}   // 수험번호가 아직 없으면 면접번호로 대신해요
+    if(!r.no){errors.push(`${ln}행 · 수험번호·면접번호 없음`);continue;}
+    if(!r.name)noName++;
     if(!r.room)errors.push(`${ln}행 · ${r.no} 면접실 없음`);
     if(idx.gender!=null){const gd=s('gender');r.gender=/^(남|M)/i.test(gd)?'남':/^(여|F)/i.test(gd)?'여':'';}   // 성별 열이 있을 때만 (선택)
     let bad=false;['arrive','prepMove','prepStart','roomMove','start','end'].forEach(k=>{const t=toHM(g(k));if(t===null){bad=true;errors.push(`${ln}행 · ${r.no} ${k==='start'?'면접시작':k==='end'?'면접종료':'시각'} 형식 오류 (${String(g(k)).slice(0,12)})`);}r[k]=t||'';});
@@ -240,6 +266,8 @@ function parseTimetable(table){
     seen[r.no]=ln;rows.push(r);
   }
   if(!rows.length&&!errors.length)errors.push('지원자 행이 없어요');
+  if(noAuto)warns.push(`수험번호가 없는 ${noAuto}명은 면접번호를 대신 썼어요 · 나중에 수험번호를 채워 다시 올리면 현장 기록은 그대로 이어져요`);
+  if(noName)warns.push(`이름이 없는 지원자 ${noName}명 · 나중에 이름을 채워 다시 올리면 돼요 (현장 기록은 그대로)`);
   /* 조구분이 빈 칸인데 바로 위 사람과 면접실·일차·면접 시각이 같으면 같은 조예요
      (조구분을 셀 병합한 엑셀을 CSV로 저장하면 아래 칸이 비어요 · 한 면접실에서 같은 시각에 따로 면접할 수는 없어요) */
   let prevR=null,filled=0;
@@ -251,7 +279,7 @@ function parseTimetable(table){
   const over=[];Object.values(byRoom).forEach(m=>{const L=Object.values(m).sort((a,b)=>a.s-b.s||a.e-b.e);let last=null;
     L.forEach(x=>{if(last&&x.s<last.e)over.push(`${x.room} ${HM(last.s)}–${HM(last.e)}(${last.who})와 ${HM(x.s)}–${HM(x.e)}(${x.who})`);if(!last||x.e>last.e)last=x;});});
   if(over.length)warns.push(`같은 면접실에서 면접 시간이 겹쳐요 ${over.length}건 · 조구분과 시각을 확인해 주세요 (그대로 쓰면 뒤 면접이 자동으로 밀려요) · ${over.slice(0,3).join(' · ')}${over.length>3?` 외 ${over.length-3}건`:''}`);
-  const days=[...new Set(rows.map(r=>r.day).filter(Boolean))];if(days.length>1)warns.push(`일차가 ${days.length}개(${days.join(', ')})예요 · 이번 베타는 하루 운영 기준이라 전부 같은 날로 보여요`);
+  const days=[...new Set(rows.map(r=>r.day).filter(Boolean))];if(days.length>1)warns.push(`일차가 ${days.length}개(${days.join(', ')})예요 · 화면 위 일차 탭으로 날마다 나눠 보여요 · 일차 칸이 빈 지원자가 없는지 확인해 주세요`);
   const g={};rows.forEach(r=>{if(r.grp&&r.grp!=='-'){const k=r.room+'|'+r.grp;(g[k]=g[k]||[]).push(r);}});
   Object.values(g).forEach(L=>{const t=new Set(L.map(r=>r.start+'-'+r.end));if(t.size>1)warns.push(`${L[0].room} ${L[0].grp}조 안에 면접 시각이 서로 달라요 · 시각별로 나눠서 보여요`);});
   rows.forEach(r=>{if(!r.arrive)r.arrive=HM(T(r.start)-40);});
@@ -309,7 +337,7 @@ const INO=no=>(J.byNo[no]||{})['ino']||no;
 
 /* ---------- 행동 강령 ---------- */
 function conductList(){
-  const extra=Object.entries(DB.extra||{}).map(([id,c])=>Object.assign({id,extra:true},c));
+  const extra=Object.entries(DB.extra||{}).map(([id,c])=>Object.assign({id,extra:true},c)).filter(c=>!c.day||!multiDay()||c.day===J.day);   // 직접 추가한 항목은 추가한 일차에만
   return CONDUCT_BASE.concat(extra).map(c=>{const d=(DB.conduct||{})[c.id];return Object.assign({},c,{done:!!(d&&d.done),at:d&&d.at,by:d&&d.by});})
     .sort((a,b)=>T(a.t)-T(b.t));
 }

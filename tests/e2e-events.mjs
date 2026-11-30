@@ -127,6 +127,52 @@ try {
     assert(v[1].s === '10:30' && !v[1].pulled && v[1].pull === 8, '취소 후: ' + JSON.stringify(v));
   });
 
+  await step('여러 날 면접: 일차 탭으로 날마다 따로 보이고, 기록·당기기·내보내기도 일차별', async () => {
+    const mk = (no, day, grp, start, end) => ({ no, name: '테스트' + no, field: '행정', phone: '', room: 'A', day, grp, ino: no, arrive: '', prepMove: '', prepStart: '', roomMove: '', start, end });
+    const keep = await m.evaluate(() => DB.roster);
+    await m.evaluate(rows => { dbSet('roster', { v: Date.now(), file: 't2', labels: {}, rows }); }, [mk('D1', '1일차', 'G', '10:00', '10:20'), mk('D2', '1일차', 'G', '10:00', '10:20'), mk('D3', '1일차', '-', '10:25', '10:40'), mk('E1', '2일차', 'G', '10:00', '10:20'), mk('E2', '2일차', '-', '10:25', '10:40'), mk('E3', '2일차', '-', '10:45', '11:00')]);
+    await m.click('[data-act="page"][data-p="monitor"]');
+    assert(await m.locator('[data-act="day"]').count() === 2, '일차 탭 2개');
+    let st = await m.evaluate(() => ({ days: J.days, day: J.day, n: R().length, all: J.all.length, labels: J.days.map(dayLabel), ids: J.sched.rooms[0].items.map(i => i.id) }));
+    assert(st.days.join() === '1일차,2일차' && st.day === '1일차' && st.n === 3 && st.all === 6 && st.labels[0] === '1일차 3.9(화)' && st.labels[1] === '2일차 3.10(수)', JSON.stringify(st));
+    await m.evaluate(() => { setApp('D1', { status: '불참' }, 't', ''); });
+    await m.click('[data-act="page"][data-p="monitor"]');
+    await m.click('[data-act="pullOn"]');                                   // 1일차 D3 만 당김
+    await m.click('[data-act="day"][data-d="2일차"]');
+    const d2 = await m.evaluate(() => ({ day: J.day, n: R().length, ids: J.sched.rooms[0].items.map(i => i.id), s: sessions(J.sched.rooms[0], true).map(x => [x.label, HM(x.s), x.pulled, x.len]), conduct: conductList().map(c => c.id) }));
+    assert(d2.day === '2일차' && d2.n === 3 && d2.s[0][1] === '10:00' && d2.s[0][3] === 20 && !d2.s.some(x => x[2]) && !d2.ids.some(id => st.ids.includes(id)), '2일차는 1일차의 불참·당김과 무관: ' + JSON.stringify(d2));
+    assert(await m.locator('#mon-body tr').count() >= 3 && !(await m.locator('#mon-body').innerText()).includes('테스트D1'), '2일차 표에 1일차 지원자가 없어야 해요');
+    await m.reload(); await waitCode(m, 'E270302');
+    assert(await m.evaluate(() => J.day) === '2일차', '새로고침 뒤에도 고른 일차 유지');
+    const csv = await m.evaluate(() => { const L = []; eachDay(d => J.sched.rooms.forEach(rm => sessions(rm, true).forEach(x => x.members.forEach(no => L.push(d + ':' + no + ':' + HM(x.s)))))); return { L, day: J.day }; });
+    assert(csv.L.join() === '1일차:D1:10:00,1일차:D2:10:00,1일차:D3:10:15,2일차:E1:10:00,2일차:E2:10:25,2일차:E3:10:45' && csv.day === '2일차', JSON.stringify(csv));
+    const o = watch(await ctx.newPage(), 'local-operator-days');
+    await o.setViewportSize({ width: 390, height: 844 });
+    await o.goto(`${BASE}/beta-operator.html?local=1&t=10:00`);
+    await o.waitForSelector('[data-act="day"]');
+    assert(await o.locator('[data-act="day"]').count() === 2 && await o.evaluate(() => J.day === '1일차' && R().length === 3), '운영자 화면 일차 탭');
+    await o.click('[data-act="day"][data-d="2일차"]');
+    assert(await o.evaluate(() => J.day === '2일차' && R().map(r => r.no).join() === 'E1,E2,E3'), '운영자 2일차');
+    await shot(o, 'events-operator-days.png'); await o.close();
+    await m.click('[data-act="page"][data-p="monitor"]'); await shot(m, 'events-days.png');
+    await m.evaluate(r => { sessionStorage.removeItem('onsitebeta:day:E270302'); dbSet('roster', r); dbSet('apps/D1', null); }, keep);
+  });
+
+  await step('수험번호·이름 없이 올리고, 나중에 채워 다시 올리면 현장 기록이 그대로 이어져요', async () => {
+    const keep = await m.evaluate(() => DB.roster);
+    const head1 = ['면접실', '조구분', '면접번호', '면접시작', '면접종료'];
+    const p1 = await m.evaluate(t => { const r = parseTimetable(t); return { n: r.rows.length, errors: r.errors, warns: r.warns, rows: r.rows.map(x => [x.no, x.ino, x.name]) }; }, [head1, ['A', '-', 'A01-01', '10:00', '10:25'], ['A', '-', 'A01-02', '10:26', '10:51']]);
+    assert(p1.n === 2 && !p1.errors.length && p1.rows[0].join('|') === 'A01-01|A01-01|' && p1.warns.some(w => /면접번호를 대신/.test(w)) && p1.warns.some(w => /이름이 없는/.test(w)), JSON.stringify(p1));
+    const up = (table, file) => m.evaluate(([t, f]) => { const r = parseTimetable(t); if (r.errors.length) throw new Error(r.errors.join()); PENDING = { res: r, file: f }; applyTT(); }, [table, file]);
+    await up([head1, ['A', '-', 'A01-01', '10:00', '10:25'], ['A', '-', 'A01-02', '10:26', '10:51']], 'v1');
+    await m.evaluate(() => { setApp('A01-01', { status: '접수', device: '7', note: '메모' }, 't', ''); });
+    const head2 = ['수험번호', '이름', '면접실', '조구분', '면접번호', '면접시작', '면접종료'];
+    await up([head2, ['2026-0001', '홍길동', 'A', '-', 'A01-01', '10:00', '10:25'], ['', '', 'A', '-', 'A01-02', '10:26', '10:51']], 'v2');
+    const st = await m.evaluate(() => ({ nos: R().map(r => r.no), a: A('2026-0001'), old: DB.apps['A01-01'] || null, name: P('2026-0001').name, ino: INO('2026-0001'), b: A('A01-02').status }));
+    assert(st.nos.join() === '2026-0001,A01-02' && st.a.status === '접수' && st.a.device === '7' && st.a.note === '메모' && st.old === null && st.name === '홍길동' && st.ino === 'A01-01' && st.b === '', JSON.stringify(st));
+    await m.evaluate(r => { dbSet('apps/2026-0001', null); dbSet('roster', r); }, keep);
+  });
+
   await step('성별 확인란: 꺼져 있으면 안 보이고, 켜면 표에 성별 칸이 생겨요 · 다시 끌 수 있어요', async () => {
     assert(await m.locator('[data-app$=":gender"]').count() === 0, '기본은 꺼짐');
     await m.click('[data-act="page"][data-p="admin"]');

@@ -118,13 +118,35 @@ try {
     let v = await view();
     assert(v[0].len === 17 && v[0].e === '10:17' && v[1].s === '10:30' && v[1].pull === 8 && !v[1].pulled && v[2].s === '11:00' && v[2].pull === 0, '허용 전: ' + JSON.stringify(v));
     await m.click('[data-act="page"][data-p="monitor"]');
-    await m.click('[data-act="pullOn"]');
+    // 다음 조 지원자가 아직 접수(도착) 전이면 묻지 않고, 버튼도 눌리지 않아요
+    assert(await m.locator('.modal').count() === 0 && await m.evaluate(() => pullOffers(viewNow()).length) === 0 && await m.locator('#mon-body button[disabled]', { hasText: '접수 후' }).count() === 1, '접수 전에는 당기기 불가');
+    await m.evaluate(() => { setApp('P4', { status: '접수' }, 't', ''); setApp('P5', { status: '접수' }, 't', ''); });
+    await m.click('[data-act="page"][data-p="monitor"]');
+    // 마스터에게 '당길까요?' 창이 떠요 (결시로 앞 조가 일찍 끝났고 다음 조가 도착해 있음)
+    await m.waitForSelector('.modal [data-act="pullOn"]');
+    assert((await m.locator('.modal').innerText()).includes('면접 시작을 당길까요?') && (await m.locator('.modal').innerText()).includes('B2조'), '당길까요 창');
+    await shot(m, 'events-pull-ask.png');
+    await m.click('.modal [data-act="pullOn"]');
     v = await view();
-    assert(v[1].s === '10:22' && v[1].e === '10:47' && v[1].pulled && v[2].s === '11:00' && v[2].pull === 8, '허용 후(B2만 당겨지고 B3 는 다시 허용 필요): ' + JSON.stringify(v));
+    assert(v[1].s === '10:22' && v[1].e === '10:47' && v[1].pulled && v[2].s === '11:00' && v[2].pull === 8, '허용 후(B2만 당겨지고 B3 는 다시 물어봄): ' + JSON.stringify(v));
+    await m.waitForSelector('.modal [data-act="pullSkip"]');                 // 이어서 B3 도 물어봐요
+    assert((await m.locator('.modal').innerText()).includes('B3조'), 'B3 창');
+    await m.click('.modal [data-act="pullSkip"]');                           // 그대로 두기 → 다시 묻지 않음
+    v = await view();
+    assert(v[2].s === '11:00' && !v[2].pulled && await m.locator('.modal').count() === 0 && await m.evaluate(() => pullOffers(viewNow()).length) === 0, '그대로 두기: ' + JSON.stringify(v));
     await shot(m, 'events-pull.png');
-    await m.click('[data-act="pullOff"]');
+    // 결시만 모아 보기
+    await m.click('[data-act="monF"][data-f="miss"]');
+    assert(await m.locator('#mon-body select[data-app$=":status"]').count() === 1 && (await m.locator('#mon-body').innerText()).includes('테스트P1'), '결시만');
+    await m.click('[data-act="monF"][data-f=""]');
+    assert(await m.locator('#mon-body select[data-app$=":status"]').count() === 5, '전체');
+    await m.click('[data-act="pullOff"]');                                    // B2 당김 취소 → 안내 띠에 다시 나와요
     v = await view();
     assert(v[1].s === '10:30' && !v[1].pulled && v[1].pull === 8, '취소 후: ' + JSON.stringify(v));
+    assert(await m.locator('.callout [data-act="pullAll"]').count() === 1 && (await m.locator('#nav .nav-item[data-p="monitor"]').innerText()).includes('당김 1'), '안내 띠·메뉴 표시');
+    await m.click('.callout [data-act="pullAll"]');                           // 이후 면접도 모두 → B2·B3 함께
+    v = await view();
+    assert(v[1].s === '10:22' && v[1].pulled && v[2].s === '10:52' && v[2].pulled && await m.evaluate(() => pullOffers(viewNow()).length) === 0, '이후 면접도 모두: ' + JSON.stringify(v));
   });
 
   await step('여러 날 면접: 일차 탭으로 날마다 따로 보이고, 기록·당기기·내보내기도 일차별', async () => {
@@ -135,9 +157,9 @@ try {
     assert(await m.locator('[data-act="day"]').count() === 2, '일차 탭 2개');
     let st = await m.evaluate(() => ({ days: J.days, day: J.day, n: R().length, all: J.all.length, labels: J.days.map(dayLabel), ids: J.sched.rooms[0].items.map(i => i.id) }));
     assert(st.days.join() === '1일차,2일차' && st.day === '1일차' && st.n === 3 && st.all === 6 && st.labels[0] === '1일차 3.9(화)' && st.labels[1] === '2일차 3.10(수)', JSON.stringify(st));
-    await m.evaluate(() => { setApp('D1', { status: '불참' }, 't', ''); });
+    await m.evaluate(() => { setApp('D1', { status: '불참' }, 't', ''); setApp('D3', { status: '접수' }, 't', ''); });
     await m.click('[data-act="page"][data-p="monitor"]');
-    await m.click('[data-act="pullOn"]');                                   // 1일차 D3 만 당김
+    await m.click('.modal [data-act="pullOn"]');                            // 1일차 D3 만 당김
     await m.click('[data-act="day"][data-d="2일차"]');
     const d2 = await m.evaluate(() => ({ day: J.day, n: R().length, ids: J.sched.rooms[0].items.map(i => i.id), s: sessions(J.sched.rooms[0], true).map(x => [x.label, HM(x.s), x.pulled, x.len]), conduct: conductList().map(c => c.id) }));
     assert(d2.day === '2일차' && d2.n === 3 && d2.s[0][1] === '10:00' && d2.s[0][3] === 20 && !d2.s.some(x => x[2]) && !d2.ids.some(id => st.ids.includes(id)), '2일차는 1일차의 불참·당김과 무관: ' + JSON.stringify(d2));
@@ -155,7 +177,7 @@ try {
     assert(await o.evaluate(() => J.day === '2일차' && R().map(r => r.no).join() === 'E1,E2,E3'), '운영자 2일차');
     await shot(o, 'events-operator-days.png'); await o.close();
     await m.click('[data-act="page"][data-p="monitor"]'); await shot(m, 'events-days.png');
-    await m.evaluate(r => { sessionStorage.removeItem('onsitebeta:day:E270302'); dbSet('roster', r); dbSet('apps/D1', null); }, keep);
+    await m.evaluate(r => { sessionStorage.removeItem('onsitebeta:day:E270302'); dbSet('roster', r); dbSet('apps/D1', null); dbSet('apps/D3', null); }, keep);
   });
 
   await step('수험번호·이름 없이 올리고, 나중에 채워 다시 올리면 현장 기록이 그대로 이어져요', async () => {
@@ -196,6 +218,7 @@ try {
     const heads = () => m.locator('table.board thead th').allInnerTexts();
     let h = await heads();
     assert(!h.includes('성별') && h.includes('면접비') && !h.includes('거주지'), '기본: ' + h.join());
+    assert(h.includes('조'), '조별 면접이 있으면 조 열이 있어요');
     assert(!h.includes('면접실 이동') && h.includes('집결') && h.includes('시작'), '시간표에 면접실 이동 시각이 없으면 그 열도 없어요: ' + h.join());
     await m.click('[data-act="optOpen"]');
     await m.check('#op-g'); await m.uncheck('#op-f'); await m.fill('#op-c', '거주지');

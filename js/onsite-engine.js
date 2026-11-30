@@ -152,6 +152,8 @@ let CONDUCT_NOS={};   // 행동 강령 id → 그 면접의 지원자들
 const conductExtra=()=>Array.isArray(J.labels&&J.labels._conduct)?J.labels._conduct:[];
 /* 올린 시간표에 그 단계(준비실 이동·준비 시작·면접실 이동) 시각이 하나라도 있나요 · 없으면 화면에 그 열을 만들지 않아요 */
 const hasStep=k=>(J.all||[]).some(r=>r[k]);
+/* 조별 면접이 하나라도 있나요 · 없으면 '조' 열을 만들지 않아요 (개별 면접은 조 칸을 비워요) */
+const hasGrp=()=>(J.all||[]).some(r=>r.grp&&r.grp!=='-');
 const shortField=f=>{const p=String(f||'').split('_');return p[p.length-1]||f||'';};
 const stepLabel=(k,room)=>((J.labels[k]||{})[room])||STEP_LABEL[k];
 function rosterRows(r){if(!r||!r.rows)return[];const rows=Array.isArray(r.rows)?r.rows:Object.keys(r.rows).sort((a,b)=>a-b).map(k=>r.rows[k]);return rows.filter(Boolean);}
@@ -212,6 +214,12 @@ function buildJ(){
 /* 실제 진행 계산: 결시이면 조 시간 비례 단축 · DELAY 는 이후 일정으로 전파 · 긴 빈 시간(점심 등)은 지연을 흡수 */
 /* 마스터가 그 조(면접)의 시작을 앞당기도록 허용했나요 · 행동 강령 기록과 같은 곳(conduct)에 'pull-<조 id>' 로 저장해요 */
 function pullAllowed(id){const d=typeof DB!=='undefined'&&DB&&DB.conduct?DB.conduct['pull-'+id]:null;return !!(d&&d.on);}
+/* 당길 수 있는데 아직 마스터가 정하지 않은 면접들 (마스터 화면의 '당길까요?' 알림용)
+   '그대로 두기'를 고르면 같은 분 수에 대해서는 다시 묻지 않아요 (당길 수 있는 분이 달라지면 다시 물어요) */
+function pullSkipped(id,n){const d=typeof DB!=='undefined'&&DB&&DB.conduct?DB.conduct['pull-'+id]:null;return !!(d&&!d.on&&d.skip===n);}
+/* 당겨서 시작하려면 그 면접의 지원자가 이미 와 있어야 해요: 결시를 뺀 전원이 '접수' 상태일 때만 당길 수 있어요 */
+function pullReady(x){const m=x.members.filter(no=>A(no).status!=='불참');return m.length>0&&m.every(no=>A(no).status==='접수');}
+function pullOffers(now){const out=[];J.sched.rooms.forEach(rm=>timeline(rm,true).forEach(x=>{if(x.kind==='s'&&x.pull>0&&x.s>now&&pullReady(x)&&!pullSkipped(x.it.id,x.pull))out.push({x,room:rm});}));return out;}
 function timeline(room,actual){
   const out=[];let prevE=null,prevPE=null;
   room.items.forEach(it=>{

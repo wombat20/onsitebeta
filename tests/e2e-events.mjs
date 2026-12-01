@@ -258,6 +258,27 @@ try {
     await m.click('[data-act="page"][data-p="monitor"]');
   });
 
+  await step('제척 대상: 명단을 읽어 표시하고, 결시하면 마스터에게 알려요 (확인하면 사라짐)', async () => {
+    // 지금 명단: B1조(P1 결시·P2·P3) · B2조(P4) · B3조(P5) · 면접번호 = P1…P5
+    const map = await m.evaluate(t => parseExcl(t), [['제척 명단'], [], ['면접실', '구분', '위원 소속기관명', '위원명', '면접일자', '면접번호'], ['A', '내부', '기관', '가위원', 'd', 'P2'], ['', '', '', '', 'd', 'P4'], ['', '내부', '기관2', '나위원', 'd', 'P2'], ['', '', '', '', 'd', 'Z9']]);
+    assert(map.P2 === '가위원·나위원' && map.P4 === '가위원' && map.Z9 === '나위원' && Object.keys(map).length === 3, JSON.stringify(map));
+    assert(await m.evaluate(() => parseExcl([['수험번호', '면접번호', '면접시작', '위원명']])) === null, '시간표 시트는 제척 명단이 아니에요');
+    await m.evaluate(mp => { S.exclPending = mp; }, map);
+    await m.evaluate(() => { document.querySelector('#modal-root').innerHTML = '<button data-act="exclApply"></button>'; document.querySelector('[data-act="exclApply"]').click(); });
+    await m.click('[data-act="page"][data-p="monitor"]');
+    let st = await m.evaluate(() => ({ p2: exclOf('P2'), p4: exclOf('P4'), p1: exclOf('P1'), tags: document.querySelectorAll('#mon-body .tag[title^="제척"]').length, alerts: exclAlerts().length }));
+    assert(st.p2 === '가위원·나위원' && st.p4 === '가위원' && st.p1 === '' && st.tags === 2 && st.alerts === 0, '표시: ' + JSON.stringify(st));   // P1 은 결시지만 제척 대상이 아님
+    await m.selectOption('select[data-app="P4:status"]', '불참');
+    await m.waitForSelector('.modal [data-act="exclAck"]');
+    assert((await m.locator('.modal').innerText()).includes('제척 대상 지원자가 결시했어요') && (await m.locator('.modal').innerText()).includes('가위원'), '알림 창');
+    await m.click('.modal [data-act="closeModal"]');
+    assert(await m.locator('.callout.err [data-act="exclAck"]').count() === 1 && (await m.locator('#nav .nav-item[data-p="monitor"]').innerText()).includes('제척 1'), '안내 띠·메뉴 표시가 남아요');
+    await m.click('.callout.err [data-act="exclAck"]');
+    assert(await m.evaluate(() => exclAlerts().length) === 0 && await m.locator('.callout.err [data-act="exclAck"]').count() === 0, '확인하면 사라져요');
+    await m.evaluate(() => { dbSet('apps/P4', null); dbSet('conduct/excl-P4', null); const r = Object.assign({}, DB.roster, { v: Date.now(), labels: {} }); dbSet('roster', r); });
+    await m.click('[data-act="page"][data-p="monitor"]');
+  });
+
   await step('항목 설정: 성별·면접비 켜고 끄기 · 직접 추가 항목(거주지) · 현장 운영에서 바로 열기', async () => {
     await m.click('[data-act="page"][data-p="monitor"]');
     const heads = () => m.locator('table.board thead th').allInnerTexts();

@@ -328,6 +328,23 @@ function parseConduct(table){
     items.push({t,txt:txt.slice(0,120),who:String(g('who')??'').trim().slice(0,20)||'상주',day:String(g('day')??'').trim()});}
   return{items,errors};
 }
+/* ---------- 제척 대상 ----------
+   면접위원과 이해관계가 있어 제척 처리되는 지원자 명단 (면접번호 기준 · labels._excl = {면접번호:'위원명·위원명'})
+   제척 명단 엑셀(머리글에 '면접번호'와 '위원명'이 있는 시트)을 그대로 올리면 읽어요. 결시하면 마스터에게 알려요. */
+function parseExcl(table){
+  const norm=h=>String(h??'').replace(/\s+/g,'');
+  let hi=-1;for(let i=0;i<Math.min(table.length,10);i++){const r=(table[i]||[]).map(norm);if(r.some(c=>/^면접번호/.test(c))&&r.some(c=>/위원명/.test(c))&&!r.some(c=>/^(면접시작|시작)/.test(c))){hi=i;break;}}
+  if(hi<0)return null;
+  const head=table[hi].map(norm);const ci=head.findIndex(h=>/^면접번호/.test(h)),cj=head.findIndex(h=>/위원명/.test(h));const map={};let last='';
+  for(let i=hi+1;i<table.length;i++){const c=table[i]||[];const j=String(c[cj]??'').trim();if(j)last=j;const ino=String(c[ci]??'').trim();if(!ino)continue;
+    const cur=map[ino]?map[ino].split('·'):[];if(last&&!cur.includes(last))cur.push(last);map[ino]=cur.join('·');}
+  return map;
+}
+const exclMap=()=>(J.labels&&J.labels._excl&&typeof J.labels._excl==='object')?J.labels._excl:{};
+/* 그 지원자가 제척 대상이면 관련 위원 이름(없으면 '제척'), 아니면 '' */
+function exclOf(no){const m=exclMap();const r=J.byNo[no];const k=r&&r['ino'];const v=(k!=null&&k in m)?m[k]:(no in m?m[no]:null);return v==null?'':(v||'제척');}
+/* 제척 대상인데 결시했고, 마스터가 아직 확인하지 않은 지원자 */
+function exclAlerts(){const c=(typeof DB!=='undefined'&&DB&&DB.conduct)||{};return R().filter(r=>exclOf(r.no)&&A(r.no).status==='불참'&&!(c['excl-'+r.no]&&c['excl-'+r.no].ack));}
 function parseCSV(text){
   const rows=[];let row=[],cell='',q=false;
   for(let i=0;i<text.length;i++){const c=text[i];

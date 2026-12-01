@@ -226,6 +226,18 @@ try {
     await m.waitForFunction(n => conductList().length === n - 1 && !conductList().some(c => /B3조 지원자 도착/.test(c.txt)), before);
     await m.reload(); await waitCode(m, 'E270302');
     assert(await m.evaluate(n => conductList().length === n - 1 && conductList().some(c => c.txt === 'B3조 퇴실 · 명찰 회수'), before), '고친 내용이 새로고침 뒤에도 유지');
+    // 완료한 항목은 맨 뒤로, 안 한 일이 위로 (체크하면 줄이 바로 자리를 옮기니 한 번만 눌러요)
+    await m.click('[data-act="page"][data-p="monitor"]');
+    const d0 = await m.locator('.conduct.done').count();
+    assert(await m.locator('.conduct').evaluateAll(L => { const d = L.map(e => e.classList.contains('done')); return d.indexOf(true) < 0 || d.indexOf(true) > d.lastIndexOf(false); }), '이미 완료한 항목은 아래에 모여 있어요');
+    const firstTxt = (await m.locator('.conduct .tx').first().innerText()).split(' · ')[0];
+    await m.locator('.conduct').first().locator('[data-act="conductToggle"]').click();
+    await m.waitForFunction(n => document.querySelectorAll('.conduct.done').length === n + 1, d0);
+    const order = await m.locator('.conduct').evaluateAll(L => L.map(e => e.classList.contains('done')));
+    const doneTxt = await m.locator('.conduct.done .tx').allInnerTexts();
+    assert(order[0] === false && order.indexOf(true) > order.lastIndexOf(false) && doneTxt.some(t => t.startsWith(firstTxt)), '완료 항목이 뒤로: ' + order.join() + ' / ' + doneTxt.join(' | '));
+    await m.locator('.conduct.done', { hasText: firstTxt }).locator('[data-act="conductToggle"]').click();
+    await m.waitForFunction(n => document.querySelectorAll('.conduct.done').length === n, d0);
     await m.evaluate(() => { const r = Object.assign({}, DB.roster, { v: Date.now(), labels: {} }); dbSet('roster', r); });
   });
 

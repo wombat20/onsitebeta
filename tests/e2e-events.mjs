@@ -453,6 +453,7 @@ try {
     if (p === '/rest/v1/log') return json([], req.method() === 'GET' ? 200 : 201);
     if (p === '/functions/v1/admin-ops') {
       server.calls.push(body);
+      if (body.action === 'create_master') return json({ ok: true, id: body.event_code + '-M01', temp: 'tmp1-pass', user_id: '22222222-2222-4222-8222-222222222222' });
       if (body.action === 'create_event') {
         if (server.events[body.code]) return json({ ok: false, error: 'code_exists', message: '이미 있는 공고 코드예요. 다른 코드로 정해 주세요' });
         server.events[body.code] = { code: body.code, title: body.title, org: body.org, event_date: body.date, event_end: body.end && body.end !== body.date ? body.end : null, place: body.place || null, reset_at: new Date().toISOString() };
@@ -517,6 +518,20 @@ try {
     await M.waitForFunction(() => J.ready && CONFIG.useGender === true, null, { timeout: 8000 });
     await M.click('[data-act="page"][data-p="monitor"]');
     assert(await M.locator('[data-app$=":gender"]').count() === 3, '새로고침 뒤에도 성별 칸');
+  });
+
+  await step('공고 전용 관리자 초대: 지금 공고 코드로 요청하고 안내문에 그 공고 주소·아이디가 들어가요', async () => {
+    assert(await M.evaluate(() => evForId('E270506-M01') === 'E270506' && evForId('e270506-m02') === 'E270506' && evForId('E270506-S01') === 'E270506' && evForId('E270506-X01') === ''), '아이디 → 공고 코드');
+    await M.click('[data-act="page"][data-p="people"]');
+    await M.click('[data-act="mAdd"]'); await M.fill('#nm-n', '김운영'); await M.click('[data-act="mCreate"]');
+    await M.waitForSelector('.modal .msg');
+    const c = server.calls.filter(x => x.action === 'create_master').pop();
+    assert(c && c.event_code === 'E270506' && c.name === '김운영', JSON.stringify(c));
+    const msg = await M.locator('.modal .msg').innerText();
+    assert(msg.includes('?ev=E270506') && msg.includes('E270506-M01') && msg.includes('tmp1-pass') && !msg.includes('KFI26'), msg);
+    await M.click('.modal [data-act="closeModal"]');
+    assert(await M.locator('#view').innerText().then(t => t.includes('이 공고 전용 관리자')), '안내 문구');
+    await M.click('[data-act="page"][data-p="monitor"]');
   });
 
   await step('다른 마스터가 고친 공고 정보가 다음 동기화 때 반영돼요', async () => {

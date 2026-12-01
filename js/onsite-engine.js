@@ -97,8 +97,8 @@ function evCheck(e,isNew){
 /* 면접 기간 표시 · 하루면 '2027.03.02', 여러 날이면 '2027.03.02 ~ 03.04' (dow=true 면 요일도) */
 function evRange(e,dow){const w=d=>dow&&evDow(d)?`(${evDow(d)})`:'';const a=e.date||'',b=e.end&&e.end>a?e.end:a;if(!a)return '';if(b===a)return a+w(a);
   const short=b.slice(0,4)===a.slice(0,4)?b.slice(5):b;return `${a}${w(a)} ~ ${short}${w(b)}`;}
-/* 운영자 아이디(예: KFI27-S01)의 앞부분이 공고 코드예요 */
-function evForId(id){const m=String(id||'').trim().toUpperCase().match(/^([A-Z0-9][A-Z0-9-]*)-S\d+$/);return m&&evValid(m[1])?m[1]:'';}
+/* 운영자 아이디(예: KFI27-S01)와 공고 전용 관리자 아이디(KFI27-M01)의 앞부분이 공고 코드예요 */
+function evForId(id){const m=String(id||'').trim().toUpperCase().match(/^([A-Z0-9][A-Z0-9-]*)-[SM]\d+$/);return m&&evValid(m[1])?m[1]:'';}
 const evDow=date=>{const d=String(date||'').match(/^(\d{4})\.(\d{2})\.(\d{2})$/);return d?'일월화수목금토'[new Date(+d[1],+d[2]-1,+d[3]).getDay()]:'';};
 /* 다른 공고로 이동: 이 기기에 기억하고 화면을 새로 열어요 (주소의 ?ev= 는 지워요 · hash 는 '#id=…' 처럼 넘겨요) */
 function evGo(code,hash){

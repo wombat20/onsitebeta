@@ -182,6 +182,8 @@ const ADMIN={
   /* 모든 관리 요청에 지금 연 공고 코드를 실어 보내요 (서버가 이 마스터가 맡은 공고인지 확인해요) */
   async run(action,body){const r=await callFn(action,Object.assign({event_code:EV},body||{}));if(r.ok)await pull(true).catch(()=>{});return r;},
   createOp(o){return ADMIN.run('create_op',o);},
+  /* 공고 전용 관리자: 이 공고만 보고 관리할 수 있는 마스터 계정 (아이디 <공고코드>-M01) */
+  async createMaster(o){const r=await ADMIN.run('create_master',o);if(!r.ok&&r.error==='bad_action')r.message='서버가 아직 이 기능으로 업데이트되지 않았어요';return r;},
   resetOp(id){return ADMIN.run('reset_op',{id});},
   setDisabled(id,disabled){return ADMIN.run('set_disabled',{id,disabled:!!disabled});},
   deleteOp(id){return ADMIN.run('delete_op',{id});},

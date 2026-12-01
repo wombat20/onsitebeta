@@ -60,7 +60,7 @@ const MSG: Record<string, string> = {
   bad_date: '면접 시작일을 골라 주세요',
   bad_end: '면접 종료일은 시작일과 같거나 그 뒤여야 해요',
   too_many_events: '공고가 너무 많아요. 지난 공고를 지운 뒤 다시 만들어 주세요',
-  home_event: '계정이 속한 공고는 지울 수 없어요',
+  home_event: '계정이 속한 공고는 지울 수 없어요. 이 공고의 전용 관리자 계정이 있으면 먼저 삭제해 주세요',
   server: '서버 오류가 발생했어요. 잠시 후 다시 시도해 주세요',
 };
 
@@ -190,8 +190,10 @@ async function resolveEvent(me: Member, body: Result): Promise<string> {
   return ev;
 }
 
-// Target account inside event ev: an operator of ev, or a master holding ev.
-async function findTarget(ev: string, rawId: unknown): Promise<Member> {
+// Target account inside event ev: an account whose home is ev (operator or event-only master),
+// or a master holding ev through event_masters — the latter only for callers sharing the target's
+// home event, so an event-only master can never reset / disable the masters who invited it.
+async function findTarget(me: Member, ev: string, rawId: unknown): Promise<Member> {
   const id = str(rawId).trim();
   if (!id) bail('bad_request');
   let q = admin.from('members').select('*');
@@ -201,7 +203,7 @@ async function findTarget(ev: string, rawId: unknown): Promise<Member> {
   if (!rows || rows.length !== 1) bail('not_found');
   const t = rows[0];
   if (t.event_code !== ev) {
-    if (t.kind !== 'master' || !(await holdsEvent(t.user_id, t.event_code, ev))) bail('not_found');
+    if (t.kind !== 'master' || t.event_code !== me.event_code || !(await holdsEvent(t.user_id, t.event_code, ev))) bail('not_found');
   }
   return t;
 }
@@ -275,8 +277,60 @@ async function createOp(me: Member, body: Result): Promise<Result> {
   return fail('server', '계정 번호를 정하지 못했어요. 다시 시도해 주세요');
 }
 
+// Event-only master (공고 전용 관리자): a master account whose home event is ev, so RLS lets it see
+// and manage exactly that one event. Login id <event>-Mnn, temporary password like operators.
+const EVENT_MASTER_RE = /-M\d+$/;
+async function createMaster(me: Member, body: Result): Promise<Result> {
+  const ev = await resolveEvent(me, body);
+  const name = str(body.name).trim().slice(0, 40);
+  if (!name) bail('bad_name');
+  const phone = str(body.phone).trim().slice(0, 40) || null;
+  const prefix = ev + '-M';
+  const existing = check(
+    await admin.from('members').select('login_id').eq('event_code', ev).eq('kind', 'master'),
+    'create_master.list',
+  ) as { login_id: string }[];
+  let max = 0;
+  for (const r of existing || []) {
+    if (r.login_id.startsWith(prefix)) {
+      const tail = r.login_id.slice(prefix.length);
+      if (/^\d+$/.test(tail)) max = Math.max(max, parseInt(tail, 10));
+    }
+  }
+  if (max >= 20) bail('server', '이 공고의 전용 관리자가 너무 많아요');
+  for (let n = max + 1, attempt = 0; attempt < 8; attempt++, n++) {
+    const id = prefix + String(n).padStart(2, '0');
+    const temp = genPw();
+    const { data: cu, error: ce } = await createAuthUser(idToEmail(id), temp, { onsite: 'staff', event: ev, kind: 'master' }, name);
+    if (ce) {
+      if (isEmailExists(ce)) continue;
+      console.error('create_master createUser', authErrCode(ce), ce.message);
+      throw ce;
+    }
+    const uid = cu.user!.id;
+    const { error: mErr } = await admin.from('members').insert({
+      user_id: uid, event_code: ev, login_id: id, kind: 'master', name, phone, must_change: true,
+    });
+    if (mErr) {
+      await admin.auth.admin.deleteUser(uid);
+      // deno-lint-ignore no-explicit-any
+      if ((mErr as any).code === '23505') continue;
+      console.error('create_master members', JSON.stringify(mErr));
+      throw mErr;
+    }
+    const { error: sErr } = await admin.from('op_secrets').insert({ user_id: uid, event_code: ev, temp_pw: temp });
+    if (sErr) {
+      await admin.auth.admin.deleteUser(uid);
+      console.error('create_master op_secrets', JSON.stringify(sErr));
+      throw sErr;
+    }
+    return ok({ id, temp, user_id: uid });
+  }
+  return fail('server', '계정 번호를 정하지 못했어요. 다시 시도해 주세요');
+}
+
 async function resetOp(me: Member, body: Result): Promise<Result> {
-  const t = await findTarget(await resolveEvent(me, body), body.id);
+  const t = await findTarget(me, await resolveEvent(me, body), body.id);
   if (t.user_id === me.user_id) bail('self');
   const temp = genPw();
   // 1) RLS lock-out first (must_change = true makes is_member() false for live access tokens)
@@ -294,7 +348,7 @@ async function setDisabled(me: Member, body: Result): Promise<Result> {
   const ev = await resolveEvent(me, body);
   if (typeof body.disabled !== 'boolean') bail('bad_request');
   const disabled = body.disabled as boolean;
-  const t = await findTarget(ev, body.id);
+  const t = await findTarget(me, ev, body.id);
   if (t.user_id === me.user_id) bail('self');
   check(await admin.from('members').update({ disabled }).eq('user_id', t.user_id), 'set_disabled.members');
   const { error } = await admin.auth.admin.updateUserById(t.user_id, { ban_duration: disabled ? BAN_FOREVER : 'none' });
@@ -304,15 +358,19 @@ async function setDisabled(me: Member, body: Result): Promise<Result> {
 }
 
 async function deleteOp(me: Member, body: Result): Promise<Result> {
-  const t = await findTarget(await resolveEvent(me, body), body.id);
-  if (t.kind !== 'operator') bail('not_operator');
+  const ev = await resolveEvent(me, body);
+  const t = await findTarget(me, ev, body.id);
+  // operators, and event-only masters (login id <event>-Mnn) — never the caller itself or an e-mail master
+  const eventMaster = t.kind === 'master' && t.event_code === ev && EVENT_MASTER_RE.test(t.login_id);
+  if (t.kind !== 'operator' && !eventMaster) bail('not_operator');
+  if (t.user_id === me.user_id) bail('self');
   const { error } = await admin.auth.admin.deleteUser(t.user_id); // cascades members, op_secrets
   if (error) { console.error('delete_op deleteUser', authErrCode(error), error.message); throw error; }
   return ok({ id: t.login_id });
 }
 
 async function setRole(me: Member, body: Result): Promise<Result> {
-  const t = await findTarget(await resolveEvent(me, body), body.id);
+  const t = await findTarget(me, await resolveEvent(me, body), body.id);
   if (t.kind !== 'operator') bail('not_operator');
   const patch: Result = {};
   if (body.role !== undefined) {
@@ -556,6 +614,7 @@ Deno.serve(async (req: Request) => {
     let res: Result;
     switch (action) {
       case 'create_op': res = await createOp(me, body); break;
+      case 'create_master': res = await createMaster(me, body); break;
       case 'reset_op': res = await resetOp(me, body); break;
       case 'set_disabled': res = await setDisabled(me, body); break;
       case 'delete_op': res = await deleteOp(me, body); break;

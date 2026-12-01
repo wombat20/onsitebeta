@@ -268,8 +268,14 @@ try {
     const xp = path.join(SHOTS_DIR, 'events-status.xlsx'); await dx.saveAs(xp);
     const { loadXLSX } = await import('./lib/env.mjs'); const XL = loadXLSX(); const wbx = XL.readFile(xp);
     const sh = n => XL.utils.sheet_to_json(wbx.Sheets[n], { header: 1 });
-    assert(wbx.SheetNames.join() === '요약,지원자,결시자' && sh('지원자').length === 6 && sh('결시자').length === 3 && sh('결시자')[1].includes('F3') && sh('지원자')[1].includes('접수'), '엑셀 시트: ' + wbx.SheetNames.join() + ' ' + sh('지원자').length + ' ' + sh('결시자').length);
-    assert(JSON.stringify(sh('요약')).includes('["행정 5급",3,2,1,0,"67%"]'), '요약 시트 분야별');
+    assert(wbx.SheetNames.join() === '요약,분야별,분야별(상세),지원자,결시자' && sh('지원자').length === 6 && sh('결시자').length === 3 && sh('결시자')[1].includes('F3') && sh('지원자')[1].includes('접수'), '엑셀 시트: ' + wbx.SheetNames.join() + ' ' + sh('지원자').length + ' ' + sh('결시자').length);
+    const hd = sh('지원자')[0].join();
+    assert(hd === '면접실,면접번호,수험번호,성명,모집분야,집결,면접 시작,면접 종료,접수 상태,접수 시각,비고' && !/조|처리자/.test(hd), '지원자 열: ' + hd);
+    assert(JSON.stringify(sh('분야별')) === JSON.stringify([['모집분야', '전체', '접수', '결시', '접수율'], ['행정 5급', 3, 2, 1, '67%'], ['전산 6급', 2, 0, 1, '0%'], ['합계', 5, 2, 2, '40%']]), '분야별 표: ' + JSON.stringify(sh('분야별')));
+    assert(JSON.stringify(sh('요약').slice(3)) === JSON.stringify([['구분', '전체', '접수', '결시', '접수율'], ['전체', 5, 2, 2, '40%'], ['면접실 A', 5, 2, 2, '40%']]) && !/아직|내려받은|처리자/.test(JSON.stringify(wbx.SheetNames.map(sh))), '요약 표');
+    /* 표 서식(머리글 음영·테두리)이 들어갔는지: 파일 안의 서식 번호로 확인 */
+    const zx = XL.CFB.read(fs.readFileSync(xp), { type: 'buffer' }); const sx = Buffer.from(XL.CFB.find(zx, '/xl/worksheets/sheet4.xml').content).toString();
+    assert(/<c r="A1" s="1"/.test(sx) && /<c r="A2" s="4"/.test(sx) && Buffer.from(XL.CFB.find(zx, '/xl/styles.xml').content).toString().includes('FFEBF2FF'), '서식');
     const [dp] = await Promise.all([m.waitForEvent('download'), m.click('[data-act="stPng"]')]);
     const pp = path.join(SHOTS_DIR, 'events-status.png'); await dp.saveAs(pp);
     assert(/(\.png|^download)$/.test(dp.suggestedFilename()) && fs.statSync(pp).size > 20000 && fs.readFileSync(pp).subarray(1, 4).toString() === 'PNG', '그래프 이미지(PNG)');

@@ -410,7 +410,7 @@ function soonConduct(now){return conductList().filter(c=>!c.done&&T(c.t)>=now&&T
 function sessById(id){for(const rm of J.sched.rooms){for(const x of sessions(rm,true)){if(x.it.id===id)return{x,room:rm};}}return null;}
 function sessionOf(no){for(const rm of J.sched.rooms){for(const x of sessions(rm,true)){if(x.members.includes(no))return{x,room:rm};}}return null;}
 /* 화면에는 '결시'로 보여요 (저장되는 값은 예전 기록과 맞도록 '불참' 그대로) */
-const stLabel=s=>s==='불참'?'결시':(s||'공란');
+const stLabel=s=>s==='불참'?'결시':(s||'—');   // 아직 고르지 않은 상태는 '—'
 function statusCls(s){return s==='접수'?'pri':s==='연락중'?'err':s==='불참'?'mute':s==='접수예정'?'warn':'';}
 function download(name,text){const b=new Blob(['﻿'+text],{type:'text/csv'});const u=URL.createObjectURL(b);const a=document.createElement('a');a.href=u;a.download=name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),1000);}
 /* CSV 칸 · 엑셀이 =,+,-,@ 로 시작하는 값을 수식으로 실행하지 않도록 앞에 ' 를 붙여요 (전화번호·숫자·'-' 단독은 그대로) */

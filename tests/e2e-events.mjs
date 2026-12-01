@@ -261,6 +261,18 @@ try {
     r = await rows(); assert(r[0].startsWith('전산 6급'), '접수율 낮은 순: ' + r.join(' / '));
     await m.click('[data-act="stSet"][data-k="stSort"][data-v=""]'); await m.click('[data-act="stSet"][data-k="stLv"][data-v="sum"]');
     assert(await m.evaluate(() => fieldGroup('복지행정직 2급-장애아동지원(팀원)-광주') === '복지행정직 2급-장애아동지원(팀원)' && fieldGroup('일반직 6급-정책지원-서울') === '일반직 6급-정책지원' && fieldGroup('행정 5급') === '행정 5급' && fieldGroup('전산-서울') === '전산-서울'), '분야 묶음 이름');
+    // 현황 엑셀 · 그래프 이미지 내려받기
+    const [dx] = await Promise.all([m.waitForEvent('download'), m.click('[data-act="stXlsx"]')]);
+    /* 이 테스트 환경의 브라우저는 한글 파일 이름을 'download' 로 보고해요 → 이름은 둘 다 받고 내용으로 확인해요 */
+    assert(/^(ONSITE_BETA_현황_\d{8}_\d{4}\.xlsx|download)$/.test(dx.suggestedFilename()), dx.suggestedFilename());
+    const xp = path.join(SHOTS_DIR, 'events-status.xlsx'); await dx.saveAs(xp);
+    const { loadXLSX } = await import('./lib/env.mjs'); const XL = loadXLSX(); const wbx = XL.readFile(xp);
+    const sh = n => XL.utils.sheet_to_json(wbx.Sheets[n], { header: 1 });
+    assert(wbx.SheetNames.join() === '요약,지원자,결시자' && sh('지원자').length === 6 && sh('결시자').length === 3 && sh('결시자')[1].includes('F3') && sh('지원자')[1].includes('접수'), '엑셀 시트: ' + wbx.SheetNames.join() + ' ' + sh('지원자').length + ' ' + sh('결시자').length);
+    assert(JSON.stringify(sh('요약')).includes('["행정 5급",3,2,1,0,"67%"]'), '요약 시트 분야별');
+    const [dp] = await Promise.all([m.waitForEvent('download'), m.click('[data-act="stPng"]')]);
+    const pp = path.join(SHOTS_DIR, 'events-status.png'); await dp.saveAs(pp);
+    assert(/(\.png|^download)$/.test(dp.suggestedFilename()) && fs.statSync(pp).size > 20000 && fs.readFileSync(pp).subarray(1, 4).toString() === 'PNG', '그래프 이미지(PNG)');
     const miss = await m.locator('#st-miss tbody tr').allInnerTexts();
     assert(miss.length === 2 && miss[0].includes('F3') && miss[0].includes('연락 안 됨') && miss[1].includes('F5'), '결시자 명단: ' + JSON.stringify(miss));
     await shot(m, 'events-field.png');

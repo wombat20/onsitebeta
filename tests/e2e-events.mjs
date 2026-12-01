@@ -565,6 +565,57 @@ try {
   });
   await ctx2.close();
 
+  /* ================= 3) 운영자 화면 · 날짜에 따른 보기 규칙 (가짜 서버) ================= */
+  console.log('[3] 운영자 화면: 지난 날은 안 보이고 · 오늘은 기록 · 내일은 미리 보기만');
+  {
+    const OUID = '33333333-3333-4333-8333-333333333333';
+    const ymd = off => { const d = new Date(); d.setDate(d.getDate() + off); return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`; };
+    const opRow = { user_id: OUID, event_code: 'OPDAY', login_id: 'OPDAY-S01', kind: 'operator', name: '이현장', role: '접수', phone: null, must_change: false, disabled: false, last_login: null, created_at: '2026-11-01T00:00:00Z', updated_at: '2026-11-01T00:00:00Z' };
+    const mk = (no, day) => ({ no, name: '날짜' + no, field: '행정', phone: '', room: 'A', day, grp: '-', ino: no, arrive: '', prepMove: '', prepStart: '', roomMove: '', start: '10:00', end: '10:20' });
+    const ros = { event_code: 'OPDAY', v: 5, file: 'd', at: '', by: '', labels: {}, rows: [mk('X1', '1일차'), mk('X2', '2일차'), mk('X3', '3일차')], updated_at: '2026-11-01T00:00:00Z' };
+    const ev = { start: ymd(0) };
+    const ctx3 = await browser.newContext({ deviceScaleFactor: 1 }); await blockExternal(ctx3);
+    const otok = () => [b64({ alg: 'HS256', typ: 'JWT' }), b64({ sub: OUID, role: 'authenticated', exp: Math.floor(Date.now() / 1000) + 3600 }), 'sig'].join('.');
+    const ouser = { id: OUID, aud: 'authenticated', role: 'authenticated', email: 'opday-s01@ops.onsitebeta.app', app_metadata: {}, user_metadata: {} };
+    await ctx3.route(SB + '/**', async route => {
+      const req = route.request(); const u = new URL(req.url()); const p = u.pathname;
+      const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*', 'access-control-expose-headers': '*' };
+      const json = (body, status = 200) => route.fulfill({ status, headers: Object.assign({ 'content-type': 'application/json' }, cors), body: JSON.stringify(body) });
+      if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors, body: '' });
+      if (p === '/auth/v1/token') return json({ access_token: otok(), token_type: 'bearer', expires_in: 3600, expires_at: Math.floor(Date.now() / 1000) + 3600, refresh_token: 'r2', user: ouser });
+      if (p === '/rest/v1/members') return req.method() === 'GET' ? json(req.headers().accept?.includes('vnd.pgrst.object') ? opRow : [opRow]) : json([]);
+      if (p === '/rest/v1/events') return json(u.searchParams.get('code') ? { reset_at: '2026-11-01T00:00:00Z' } : [{ code: 'OPDAY', title: '날짜 규칙 공고', org: '기관', event_date: ev.start, event_end: null, place: null, opts: {} }]);
+      if (p === '/rest/v1/rpc/sync_pull') return json({ now: new Date().toISOString(), event: { reset_at: '2026-11-01T00:00:00Z', title: '날짜 규칙 공고', org: '기관', event_date: ev.start, event_end: null, place: null, opts: {} }, roster: { v: 5, updated_at: ros.updated_at }, apps: [], conduct: [], extra: [], members: [opRow], secrets: [], log: [] });
+      if (p === '/rest/v1/roster') return json(ros);
+      if (p === '/rest/v1/rpc/app_patch' || p === '/rest/v1/rpc/assign_device') return json(null);
+      return json([]);
+    });
+    const O = watch(await ctx3.newPage(), 'sb-operator-days'); await O.setViewportSize({ width: 390, height: 844 });
+    const openAt = async start => { ev.start = start; await O.goto(`${BASE}/beta-operator.html?ev=OPDAY`); await O.waitForFunction(() => typeof STORE !== 'undefined' && (document.querySelector('#lg-id') || document.querySelector('#tabbar .tab')), null, { timeout: 10000 });
+      if (await O.locator('#lg-id').count()) { await O.fill('#lg-id', 'OPDAY-S01'); await O.fill('#lg-pw', 'pw-not-checked-1'); await O.click('[data-act="login"]'); }
+      await O.waitForFunction(st => typeof CONFIG !== 'undefined' && CONFIG.date === st && STORE.loaded && J.all.length === 3, start, { timeout: 15000 }); };
+
+    await step('오늘이 1일차: 오늘·내일·모레 탭 · 오늘만 기록, 내일은 미리 보기만', async () => {
+      await openAt(ymd(0));
+      const st = await O.evaluate(() => ({ day: J.day, tabs: [...document.querySelectorAll('[data-act="day"]')].map(b => b.innerText.trim()), nos: R().map(r => r.no).join(), locked: dayLocked(), ok: setApp('X1', { status: '접수' }, 't', '') }));
+      assert(st.day === '1일차' && st.tabs.length === 3 && /오늘/.test(st.tabs[0]) && /미리 보기/.test(st.tabs[1]) && st.nos === 'X1' && !st.locked && st.ok === true, JSON.stringify(st));
+      await O.click('[data-act="day"][data-d="2일차"]');
+      const nx = await O.evaluate(() => ({ day: J.day, nos: R().map(r => r.no).join(), locked: dayLocked(), ok: setApp('X2', { status: '접수' }, 't', ''), st: A('X2').status, text: document.querySelector('#main').innerText.includes('미리 보기') }));
+      assert(nx.day === '2일차' && nx.nos === 'X2' && nx.locked && nx.ok === false && nx.st === '' && nx.text, '내일은 보기 전용: ' + JSON.stringify(nx));
+    });
+    await step('오늘이 2일차: 지난 1일차는 탭에도 없고 볼 수 없어요', async () => {
+      await openAt(ymd(-1));
+      const st = await O.evaluate(() => ({ day: J.day, tabs: [...document.querySelectorAll('[data-act="day"]')].map(b => b.innerText.trim()), nos: R().map(r => r.no).join(), allowed: opDays().join(), locked: dayLocked(), back: (setDay('1일차'), J.day) }));
+      assert(st.day === '2일차' && st.tabs.length === 2 && !st.tabs.some(t => /1일차/.test(t)) && st.nos === 'X2' && st.allowed === '2일차,3일차' && !st.locked && st.back === '2일차', JSON.stringify(st));
+    });
+    await step('면접이 모두 끝난 뒤: 운영자 화면에는 명단이 보이지 않아요', async () => {
+      await openAt(ymd(-5));
+      const st = await O.evaluate(() => ({ ended: J.ended, n: R().length, text: document.querySelector('#main').innerText }));
+      assert(st.ended && st.n === 0 && st.text.includes('면접이 끝났어요') && !st.text.includes('날짜X'), JSON.stringify(st).slice(0, 300));
+    });
+    await ctx3.close();
+  }
+
   await step('콘솔·페이지 오류 없음', async () => { assert(!errors.length, errors.join('\n')); });
 } catch (e) { /* step 이 이미 출력 */ }
 finally {

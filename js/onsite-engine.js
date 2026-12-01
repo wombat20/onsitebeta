@@ -145,7 +145,7 @@ function stamp(){const d=new Date();return `${pad(d.getMonth()+1)}.${pad(d.getDa
    ===================================================================== */
 const STEP_LABEL={prepMove:'준비실 이동',prepStart:'준비 시작',roomMove:'면접실 이동'};
 function blankApp(){return{status:'',device:'',inR:false,outR:false,fee:false,delay:0,note:'',ck:null};}
-const J={name:CONFIG.title,org:CONFIG.org,ready:false,v:0,file:'',labels:{},roster:[],byNo:{},apps:{},arrive:{},sched:{rooms:[]},all:[],days:[''],day:''};
+const J={name:CONFIG.title,org:CONFIG.org,ready:false,v:0,file:'',labels:{},roster:[],byNo:{},apps:{},arrive:{},sched:{rooms:[]},all:[],days:[''],day:'',ended:false};
 EV_READY=true;
 let CONDUCT_BASE=[];
 let CONDUCT_NOS={};   // 행동 강령 id → 그 면접의 지원자들
@@ -177,8 +177,26 @@ function viewNow(){
   if(!CONFIG.date)return nowMin();
   return t<CONFIG.date?-1:t>(CONFIG.dateEnd||CONFIG.date)?24*60+1:nowMin();   // 면접일 전에는 아무것도 '지남·미완료'로 보지 않아요
 }
+/* ---------- 날짜에 따른 보기 규칙 ----------
+   마스터: 어느 일차든 보고 고칠 수 있어요 (오늘이 아닌 날이면 화면에 안내만).
+   운영자: 지난 날은 볼 수 없고, 오늘은 기록할 수 있고, 내일 이후는 미리 보기만(보기 전용) 돼요.
+           면접이 모두 끝난 뒤에는 명단이 보이지 않아요.
+   면접 시작 전(준비·테스트)과 테스트 시각(?t=)에는 막지 않아요. */
+const opRule=()=>EV_APP==='operator'&&EV_MODE==='sb'&&FIXED==null&&!!CONFIG.date;   // 비상용 로컬 모드에는 적용하지 않아요
+/* 운영자가 볼 수 있는 일차 (오늘부터) */
+function opDays(){if(!opRule()||!multiDay())return J.days.slice();const t=todayDayIdx();return t>=0?J.days.slice(t):(todayStr()<CONFIG.date?J.days.slice():[]);}
+/* 운영자 화면: 면접 기간이 모두 지났나요 */
+function opEnded(){if(!opRule())return false;const t=todayStr();const last=multiDay()?dayDate(J.days.length-1):(CONFIG.dateEnd||CONFIG.date);return !!last&&t>last;}
+/* 보기 전용인가요 (운영자가 내일 이후 일차를 미리 볼 때) */
+function dayLocked(){
+  if(!opRule()||!J.ready||!multiDay())return false;
+  const t=todayStr();if(t<CONFIG.date)return false;
+  const d=dayDate(Math.max(0,J.days.indexOf(J.day)));return !!d&&d>t;
+}
+function dayLockKind(){return dayLocked()?'future':'';}
 function useDay(d){DAY_PICK=d;buildJ();if(typeof applyDB==='function')applyDB();}
-function setDay(d){try{sessionStorage.setItem(dayStoreKey(),d);}catch(e){}useDay(d);}
+/* 고른 일차는 '오늘 하루'만 기억해요 → 다음 날 화면을 열면 그날 일차가 먼저 열려요 (어제 보던 1일차가 그대로 뜨지 않게) */
+function setDay(d){try{sessionStorage.setItem(dayStoreKey(),todayStr()+'|'+d);}catch(e){}useDay(d);}
 /* 모든 일차를 차례로 계산해요 (내보내기용) · 끝나면 보던 일차로 돌아와요 */
 function eachDay(fn){if(!multiDay()){fn(J.day);return;}const keep=DAY_PICK,cur=J.day;J.days.forEach(d=>{useDay(d);fn(d);});useDay(cur);DAY_PICK=keep;}
 function buildJ(){
@@ -189,10 +207,17 @@ function buildJ(){
   J.days=[...new Set(J.all.map(r=>r.day||''))].sort(natCmp);if(!J.days.length)J.days=[''];
   const multi=J.days.length>1;
   if(!multi)J.day=J.days[0];
-  else{let d=DAY_PICK;if(d==null){try{d=sessionStorage.getItem(dayStoreKey());}catch(e){}}
-    if(!J.days.includes(d)){const t=todayDayIdx();d=J.days[t>=0?t:0];}J.day=d;}
+  else{
+    /* 오늘에 해당하는 일차 (면접 시작 전이면 첫 일차, 모두 끝났으면 마지막 일차) */
+    const t=todayDayIdx();const today=J.days[t>=0?t:(CONFIG.date&&todayStr()>CONFIG.date?J.days.length-1:0)];
+    let d=DAY_PICK;
+    if(d==null){try{const v=String(sessionStorage.getItem(dayStoreKey())||'').split('|');if(v[0]===todayStr())d=v[1];}catch(e){}}
+    if(!J.days.includes(d)||!opDays().concat(opRule()?[]:J.days).includes(d))d=today;J.day=d;}
   J.roster=multi?J.all.filter(r=>(r.day||'')===J.day):J.all;
-  const dk=multi?J.day+'|':'';   // 일차가 여럿이면 조·행동 강령 id 에 일차를 넣어 날마다 따로 기록해요
+  J.ended=J.ready&&opEnded();if(J.ended){J.roster=[];J.ready=false;}   // 운영자 화면: 지난 명단은 보여 주지 않아요
+  /* 일차가 여럿이면 조·행동 강령 id 에 일차를 넣어 날마다 따로 기록해요.
+     첫 일차는 넣지 않아요 → 1일차만 올려 쓰다가 2일차를 더해 다시 올려도 1일차의 행동 강령 체크·당기기 기록이 그대로 이어져요 */
+  const dk=multi&&J.day!==J.days[0]?J.day+'|':'';
   const rooms={};
   J.roster.forEach(r=>{const rm=rooms[r.room]||(rooms[r.room]={name:r.room,items:{}});
     const solo=!r.grp||r.grp==='-';const key=solo?'p:'+r.no:'g:'+r.grp+'@'+r.start;

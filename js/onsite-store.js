@@ -32,7 +32,8 @@ const SYNC={on:STORE.mode==='sb',state:STORE.mode==='sb'?'connecting':'local',li
 
 let builtV=-1;
 function applyDB(){
-  const v=DB.roster?(+DB.roster.v||1):0;if(v!==builtV){builtV=v;buildJ();}
+  /* 시간표가 바뀌었거나, 공고의 면접 기간이 바뀌었거나, 날짜가 넘어갔으면(자정) 일차·명단을 다시 계산해요 */
+  const v=(DB.roster?(+DB.roster.v||1):0)+'|'+CONFIG.date+'|'+(CONFIG.dateEnd||'')+'|'+todayStr();if(v!==builtV){builtV=v;buildJ();}
   (J.all||J.roster).forEach(r=>{const a=J.apps[r.no];const d=(DB.apps||{})[r.no]||{};
     a.status=CONFIG.statuses.includes(d.status)?d.status:'';a.device=d.device==null?'':String(d.device);a.inR=!!d.inR;a.outR=!!d.outR;a.fee=!!d.fee;a.delay=+d.delay||0;a.note=d.note||'';a.ck=d.ck||null;
     const g=d.gender==='남'||d.gender==='여'?d.gender:(d.gender===''?'':(r.gender||''));if(g||CONFIG.useGender)a.gender=g;else delete a.gender;
@@ -48,10 +49,17 @@ function fireDB(){applyDB();SYNC.listeners.forEach(f=>{try{f();}catch(e){console
 
 /* ---------- 쓰기 (화면에 먼저 반영 → 온라인 모드면 서버로) ----------
    STORE.blocked: 같은 계정이 다른 탭에서 기록 중 → 이 탭은 바꾸지 않아요 (저장되지 않는 변경이 화면에만 남지 않게) */
-function dbSet(path,val){if(STORE.blocked)return false;setIn(DB,path,val);saveLocal();applyDB();if(STORE.remote)STORE.remote.put(path,val);return true;}
+/* 보기 전용(지난 일차·끝난 공고)일 때는 현장 기록을 바꾸지 않아요 · STORE.force 는 시간표를 다시 올릴 때 기록을 옮기는 용도 */
+let roNoticeAt=0;
+function roBlocked(){
+  if(STORE.force||typeof dayLocked!=='function'||!dayLocked())return false;
+  if(Date.now()-roNoticeAt>2500){roNoticeAt=Date.now();try{if(typeof STORE.onNotice==='function')STORE.onNotice('내일 이후 명단은 미리 보기만 할 수 있어요 · 기록은 그날 할 수 있어요');}catch(e){}}
+  return true;
+}
+function dbSet(path,val){if(STORE.blocked)return false;if(/^(apps|conduct|extra)(\/|$)/.test(String(path))&&roBlocked())return false;setIn(DB,path,val);saveLocal();applyDB();if(STORE.remote)STORE.remote.put(path,val);return true;}
 /* 지원자 기록 병합 · patch 의 null 은 그 항목 삭제 · 서버에는 null 을 포함한 patch 그대로 보내요 */
 function setApp(no,patch,who,txt){
-  if(STORE.blocked)return false;
+  if(STORE.blocked||roBlocked())return false;
   const cur=Object.assign({},(DB.apps||{})[no]||{},patch);Object.keys(cur).forEach(k=>{if(cur[k]==null)delete cur[k];});
   setIn(DB,'apps/'+no,cur);saveLocal();applyDB();
   if(STORE.remote)STORE.remote.patchApp(no,patch);
@@ -64,12 +72,12 @@ const grpMembers=x=>x.members.filter(no=>A(no).status!=='불참');
 const grpFlag=(x,k)=>{const m=grpMembers(x);return m.length>0&&m.every(no=>!!A(no)[k]);};
 const grpDelay=x=>sum(x.members.map(no=>+A(no).delay||0));
 function setGrpFlag(x,k,v,who){
-  if(STORE.blocked)return false;
+  if(STORE.blocked||roBlocked())return false;
   grpMembers(x).forEach(no=>{if(!!A(no)[k]!==v)setApp(no,{[k]:v});});
   addLog(who,`${x.label} ${k==='inR'?'입실':'퇴실'} ${v?'체크':'해제'} (조 전체)`);return true;
 }
 function setGrpDelay(x,v,who){
-  if(STORE.blocked)return false;
+  if(STORE.blocked||roBlocked())return false;
   x.members.forEach((no,i)=>{const want=i===0?v:0;if((+A(no).delay||0)!==want)setApp(no,{delay:want});});
   addLog(who,`${x.label} DELAY ${v}분 (조 전체)`);return true;
 }

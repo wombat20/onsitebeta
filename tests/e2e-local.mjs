@@ -163,7 +163,7 @@ try {
     await op.locator('.toast', { hasText: '25분 → 17분' }).waitFor();
     await op.click('.sheet [data-act="closeSheet"]');
     const sess = await op.locator('.sess', { hasText: 'B2조' }).innerText();
-    assert(sess.includes('2/3명') && sess.includes('17분') && sess.includes('재산정'), 'B2 세션 ' + sess.replace(/\n/g, ' '));
+    assert(sess.includes('2/3명') && sess.includes('–10:57') && sess.includes('재산정'), 'B2 세션 ' + sess.replace(/\n/g, ' '));
     await until(master, () => document.querySelector('select[data-app="T01-0005:status"]')?.value === '불참');
     const len = await master.evaluate(() => sessionOf('T01-0005').x.len);
     assert(len === 17, 'master len ' + len);

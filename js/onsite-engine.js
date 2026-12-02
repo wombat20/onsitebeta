@@ -58,7 +58,7 @@ const EV_LIST_KEY='onsitebeta:v2:events:'+EV_MODE;
 /* 로컬 모드는 같은 브라우저의 마스터·운영자 탭이 같은 공고를 봐요 · 온라인 모드는 화면별로 기억해요 */
 const EV_SEL_KEY='onsitebeta:v2:ev:'+(EV_MODE==='local'?'local':'sb:'+EV_APP);
 /* date = 면접 시작일 · end = 면접 종료일 (하루짜리면 date 와 같아요 · 예전 자료처럼 비어 있으면 시작일로 봐요) */
-const evClean=e=>{const date=String(e.date||'').trim();let end=String(e.end||'').trim();if(!/^\d{4}\.\d{2}\.\d{2}$/.test(end)||end<date)end=date;return {code:String(e.code||''),title:String(e.title||'').trim(),org:String(e.org||'').trim(),date,end,place:String(e.place||'').trim(),opt:{gender:!!(e.opt&&e.opt.gender),fee:!(e.opt&&e.opt.fee===false),custom:String((e.opt&&e.opt.custom)||'').trim().slice(0,12)}};};   // opt: 공고별 현장 기록 항목 (gender 성별 · fee 면접비 · custom 직접 추가한 항목 이름)
+const evClean=e=>{const date=String(e.date||'').trim();let end=String(e.end||'').trim();if(!/^\d{4}\.\d{2}\.\d{2}$/.test(end)||end<date)end=date;return {code:String(e.code||''),title:String(e.title||'').trim(),org:String(e.org||'').trim(),date,end,place:String(e.place||'').trim(),opt:{gender:!!(e.opt&&e.opt.gender),fee:!(e.opt&&e.opt.fee===false),device:!(e.opt&&e.opt.device===false),custom:String((e.opt&&e.opt.custom)||'').trim().slice(0,12)}};};   // opt: 공고별 현장 기록 항목 (gender 성별 · fee 면접비 · custom 직접 추가한 항목 이름)
 function evAll(){
   let m={};try{const v=JSON.parse(localStorage.getItem(EV_LIST_KEY)||'{}');if(v&&typeof v==='object'&&!Array.isArray(v))m=v;}catch(e){}
   const out={};Object.keys(m).forEach(k=>{if(evValid(k)&&m[k]&&typeof m[k]==='object')out[k]=evClean(Object.assign({},m[k],{code:k}));});
@@ -116,8 +116,8 @@ function evApply(){
   const e=evGet(CONFIG.code)||EV_BUILTIN;const dow=evDow(e.date)||CONFIG.dow;
   const end=e.end&&e.end>e.date?e.end:e.date;
   const o=evClean(e).opt;
-  const changed=CONFIG.title!==e.title||CONFIG.org!==e.org||CONFIG.date!==e.date||CONFIG.dateEnd!==end||CONFIG.place!==e.place||!!CONFIG.useGender!==o.gender||CONFIG.useFee!==o.fee||(CONFIG.customField||'')!==o.custom;
-  CONFIG.useGender=o.gender;CONFIG.useFee=o.fee;CONFIG.customField=o.custom;   // 성별 · 면접비 · 직접 추가 항목(이름)
+  const changed=CONFIG.title!==e.title||CONFIG.org!==e.org||CONFIG.date!==e.date||CONFIG.dateEnd!==end||CONFIG.place!==e.place||!!CONFIG.useGender!==o.gender||CONFIG.useFee!==o.fee||CONFIG.useDevice!==o.device||(CONFIG.customField||'')!==o.custom;
+  CONFIG.useGender=o.gender;CONFIG.useFee=o.fee;CONFIG.useDevice=o.device;CONFIG.customField=o.custom;   // 성별 · 면접비 · 직접 추가 항목(이름)
   CONFIG.title=e.title;CONFIG.org=e.org;CONFIG.date=e.date;CONFIG.dateEnd=end;CONFIG.place=e.place;CONFIG.dow=dow;
   DATE_LABEL=evRange(e,true);
   if(EV_READY){J.name=CONFIG.title;J.org=CONFIG.org;}
@@ -419,7 +419,7 @@ const INO=no=>(J.byNo[no]||{})['ino']||no;
 
 /* ---------- 행동 강령 ---------- */
 function conductList(){
-  const extra=Object.entries(DB.extra||{}).map(([id,c])=>Object.assign({id,extra:true},c)).filter(c=>!c.day||!multiDay()||c.day===J.day);   // 직접 추가한 항목은 추가한 일차에만
+  const extra=Object.entries(DB.extra||{}).map(([id,c])=>Object.assign({id,extra:true},c)).filter(c=>!multiDay()||(c.day||J.days[0])===J.day);   // 직접 추가한 항목은 추가한 일차에만
   return CONDUCT_BASE.concat(extra).map(c=>{const d=(DB.conduct||{})[c.id];
       /* 그 면접의 지원자가 모두 결시(결시)면 할 일이 없으니 자동으로 완료 처리해요 */
       const nos=CONDUCT_NOS[c.id];if(!(d&&d.done)&&nos&&nos.length&&nos.every(no=>A(no).status==='불참'))return Object.assign({},c,{done:true,at:'',by:'결시 자동',auto:true});

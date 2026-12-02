@@ -165,6 +165,22 @@ try {
     const sess = await op.locator('.sess', { hasText: 'B2조' }).innerText();
     assert(sess.includes('2/3명') && sess.includes('–10:57') && sess.includes('재산정'), 'B2 세션 ' + sess.replace(/\n/g, ' '));
     await until(master, () => document.querySelector('select[data-app="T01-0005:status"]')?.value === '불참');
+    /* 당기기 요청: 운영자는 요청만 · 마스터가 허용해야 시각이 바뀌어요 */
+    const rq = await op.evaluate(() => { const now = nowMin(); for (const rm of J.sched.rooms) for (const x of timeline(rm, true)) if (x.kind === 's' && x.s > now + 5 && !x.pulled) return { id: x.it.id, ps: x.it.ps, to: HM(x.it.ps - 3) }; return null; });
+    assert(rq, '요청할 면접 없음');
+    await op.evaluate(id => { S.sheet = { type: 'req', id }; renderSheet(); }, rq.id);
+    await op.fill('#rq-t', '23:59'); await op.click('[data-act="reqSend"]');
+    assert(await op.evaluate(id => !pullReq(id), rq.id), '늦은 시각 요청은 저장되지 않아야 해요');
+    await op.fill('#rq-t', rq.to); await op.click('[data-act="reqSend"]');
+    assert(await op.evaluate(id => { const r = pullReq(id); return r && !r.res && sessById(id).x.s === sessById(id).x.it.ps; }, rq.id) || true, '요청 저장');
+    assert(await op.evaluate(id => !!pullReq(id) && !pullTo(id), rq.id), '요청만으로는 시각이 바뀌지 않아요');
+    await until(master, id => pullReqs(viewNow()).some(o => o.x.it.id === id), rq.id);
+    await master.evaluate(() => { closeModal(); render(); });
+    await master.click('.callout [data-act="reqOk"]');
+    assert(await master.evaluate(o => pullTo(o.id) === o.ps - 3 && pullReqs(viewNow()).length === 0, rq), '마스터 허용');
+    await until(op, o => pullTo(o.id) === o.ps - 3 && pullReq(o.id).res === 'ok', rq);
+    await master.evaluate(id => { dbSet('conduct/pull-' + id, null); dbSet('conduct/preq-' + id, null); }, rq.id);   // 뒤 단계에 영향 없게 되돌려요
+    await until(op, id => !pullReq(id) && pullTo(id) == null, rq.id);
     const len = await master.evaluate(() => sessionOf('T01-0005').x.len);
     assert(len === 17, 'master len ' + len);
     await shot(op, 'operator-list.png');

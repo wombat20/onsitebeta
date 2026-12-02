@@ -248,6 +248,9 @@ function buildJ(){
 /* 마스터가 그 조(면접)의 시작을 앞당기도록 허용했나요 · 행동 강령 기록과 같은 곳(conduct)에 'pull-<조 id>' 로 저장해요 */
 /* 마스터가 시작 시각을 직접 정했으면 그 시각(분) · 아니면 null (pull 기록의 to:'HH:MM') */
 function pullTo(id){const d=typeof DB!=='undefined'&&DB&&DB.conduct?DB.conduct['pull-'+id]:null;return d&&d.on&&/^\d{1,2}:\d{2}$/.test(d.to||'')?T(d.to):null;}
+/* 운영자의 '당기기 요청' · conduct 의 'preq-<조 id>' 에 {to:'HH:MM',by,at} · 마스터가 정하면 res:'ok'|'no' 가 붙어요 (결정은 마스터만) */
+function pullReq(id){const d=typeof DB!=='undefined'&&DB&&DB.conduct?DB.conduct['preq-'+id]:null;return d&&/^\d{1,2}:\d{2}$/.test(d.to||'')?d:null;}
+function pullReqs(now){const out=[];J.sched.rooms.forEach(rm=>timeline(rm,true).forEach(x=>{if(x.kind!=='s')return;const r=pullReq(x.it.id);if(r&&!r.res&&!x.pulled&&x.s>now&&T(r.to)<x.it.ps)out.push({x,room:rm,r});}));return out;}
 function pullAllowed(id){const d=typeof DB!=='undefined'&&DB&&DB.conduct?DB.conduct['pull-'+id]:null;return !!(d&&d.on);}
 /* 당길 수 있는데 아직 마스터가 정하지 않은 면접들 (마스터 화면의 '당길까요?' 알림용)
    '그대로 두기'를 고르면 같은 분 수에 대해서는 다시 묻지 않아요 (당길 수 있는 분이 달라지면 다시 물어요) */

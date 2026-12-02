@@ -244,6 +244,8 @@ function buildJ(){
 }
 /* 실제 진행 계산: 결시이면 조 시간 비례 단축 · DELAY 는 이후 일정으로 전파 · 긴 빈 시간(점심 등)은 지연을 흡수 */
 /* 마스터가 그 조(면접)의 시작을 앞당기도록 허용했나요 · 행동 강령 기록과 같은 곳(conduct)에 'pull-<조 id>' 로 저장해요 */
+/* 마스터가 시작 시각을 직접 정했으면 그 시각(분) · 아니면 null (pull 기록의 to:'HH:MM') */
+function pullTo(id){const d=typeof DB!=='undefined'&&DB&&DB.conduct?DB.conduct['pull-'+id]:null;return d&&d.on&&/^\d{1,2}:\d{2}$/.test(d.to||'')?T(d.to):null;}
 function pullAllowed(id){const d=typeof DB!=='undefined'&&DB&&DB.conduct?DB.conduct['pull-'+id]:null;return !!(d&&d.on);}
 /* 당길 수 있는데 아직 마스터가 정하지 않은 면접들 (마스터 화면의 '당길까요?' 알림용)
    '그대로 두기'를 고르면 같은 분 수에 대해서는 다시 묻지 않아요 (당길 수 있는 분이 달라지면 다시 물어요) */
@@ -257,12 +259,14 @@ function timeline(room,actual){
     const n=it.members.length;const planLen=it.pe-it.ps;
     const attend=actual?it.members.filter(no=>A(no).status!=='불참').length:n;
     const len=actual?Math.round(planLen*attend/(n||1)):planLen;
-    let s=it.ps,pull=0,pulled=false;
+    let s=it.ps,pull=0,pulled=false,early=null;
     if(actual&&prevE!=null){const gap=Math.max(0,it.ps-prevPE);s=Math.max(it.ps,prevE+Math.min(gap,CONFIG.bufferMin));
       /* 앞 면접이 일찍 끝나도(결시으로 조 면접시간이 줄어든 경우 등) 다음 시작은 자동으로 당기지 않아요.
          마스터가 그 조에 '당기기 허용'을 눌렀을 때만, 원래 쉬는 간격을 지킨 채 앞당겨요. pull = 당길 수 있는 분 */
-      const early=prevE+gap;
+      early=prevE+gap;
       if(early<it.ps){if(pullAllowed(it.id)){s=early;pulled=true;}else pull=it.ps-early;}}
+    /* 마스터가 시작 시각을 직접 정한 면접은 그 시각에 시작해요 (원래 시각보다 이를 때만) */
+    if(actual){const to=pullTo(it.id);if(to!=null&&to<it.ps){s=to;pulled=true;pull=0;}}
     const delay=actual?sum(it.members.map(no=>+A(no).delay||0)):0;
     const e=s+len+delay;
     if(prevPE!=null&&it.ps-prevPE>=30)out.push({kind:'gap',s:actual&&prevE!=null?prevE:prevPE,e:s});

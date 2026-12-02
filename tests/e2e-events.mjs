@@ -147,6 +147,16 @@ try {
     await m.click('.callout [data-act="pullAll"]');                           // 이후 면접도 모두 → B2·B3 함께
     v = await view();
     assert(v[1].s === '10:22' && v[1].pulled && v[2].s === '10:52' && v[2].pulled && await m.evaluate(() => pullOffers(viewNow()).length) === 0, '이후 면접도 모두: ' + JSON.stringify(v));
+    /* 시작 시각 직접 지정: 표의 '시각 지정' → 원래보다 늦은 시각은 거절, 이른 시각은 그 시각에 시작 */
+    await m.click('#mon-body [data-act="pullSet"] >> nth=0');
+    await m.waitForSelector('.modal #pl-t');
+    const sid = await m.getAttribute('.modal [data-act="pullSetSave"]', 'data-id');
+    const idx = await m.evaluate(id => sessions(J.sched.rooms[0], true).findIndex(x => x.it.id === id), sid);
+    await m.fill('.modal #pl-t', '23:00'); await m.click('.modal [data-act="pullSetSave"]');
+    assert(await m.locator('.modal #pl-t').count() === 1, '늦은 시각은 저장되지 않아야 해요');
+    await m.fill('.modal #pl-t', '10:25'); await m.click('.modal [data-act="pullSetSave"]');
+    v = await view();
+    assert(idx >= 0 && v[idx].s === '10:25' && v[idx].pulled && await m.locator('.modal').count() === 0, '시각 지정: ' + idx + ' ' + JSON.stringify(v));
   });
 
   await step('여러 날 면접: 일차 탭으로 날마다 따로 보이고, 기록·당기기·내보내기도 일차별', async () => {

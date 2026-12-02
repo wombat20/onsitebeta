@@ -270,8 +270,8 @@ function timeline(room,actual){
          마스터가 그 조에 '당기기 허용'을 눌렀을 때만, 원래 쉬는 간격을 지킨 채 앞당겨요. pull = 당길 수 있는 분 */
       early=prevE+gap;
       if(early<it.ps){if(pullAllowed(it.id)){s=early;pulled=true;}else pull=it.ps-early;}}
-    /* 마스터가 시작 시각을 직접 정한 면접은 그 시각에 시작해요 (원래 시각보다 이를 때만) */
-    if(actual){const to=pullTo(it.id);if(to!=null&&to<it.ps){s=to;pulled=true;pull=0;}}
+    /* 마스터가 시작 시각을 직접 정한 면접은 그 시각에 시작해요 (원래보다 이르든 늦든) */
+    if(actual){const to=pullTo(it.id);if(to!=null){s=to;pulled=true;pull=0;}}
     const delay=actual?sum(it.members.map(no=>+A(no).delay||0)):0;
     const e=s+len+delay;
     if(prevPE!=null&&it.ps-prevPE>=30)out.push({kind:'gap',s:actual&&prevE!=null?prevE:prevPE,e:s});

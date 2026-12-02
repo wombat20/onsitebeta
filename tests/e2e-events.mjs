@@ -152,8 +152,10 @@ try {
     await m.waitForSelector('.modal #pl-t');
     const sid = await m.getAttribute('.modal [data-act="pullSetSave"]', 'data-id');
     const idx = await m.evaluate(id => sessions(J.sched.rooms[0], true).findIndex(x => x.it.id === id), sid);
-    await m.fill('.modal #pl-t', '23:00'); await m.click('.modal [data-act="pullSetSave"]');
-    assert(await m.locator('.modal #pl-t').count() === 1, '늦은 시각은 저장되지 않아야 해요');
+    await m.fill('.modal #pl-t', '10:40'); await m.click('.modal [data-act="pullSetSave"]');   // 원래(10:30)보다 늦게도 정할 수 있어요
+    v = await view();
+    assert(v[idx].s === '10:40' && await m.locator('#mon-body [data-act="pullOff"]', { hasText: '시각 지정 취소' }).count() === 1, '늦은 시각 지정: ' + JSON.stringify(v));
+    await m.click('#mon-body [data-act="pullSet"] >> nth=1'); await m.waitForSelector('.modal #pl-t');
     await m.fill('.modal #pl-t', '10:25'); await m.click('.modal [data-act="pullSetSave"]');
     v = await view();
     assert(idx >= 0 && v[idx].s === '10:25' && v[idx].pulled && await m.locator('.modal').count() === 0, '시각 지정: ' + idx + ' ' + JSON.stringify(v));

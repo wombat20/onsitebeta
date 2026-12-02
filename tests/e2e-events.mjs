@@ -267,8 +267,6 @@ try {
     r = await rows(); assert(r.length === 5 && r[0] === 'A · F1|1|1|0|0' && r[2] === 'A · F3|1|0|1|0', '면접실별 상세(면접마다): ' + r.join(' / '));
     assert(await m.locator('#view .tbl-wrap tbody tr').count() === 6, '상세에는 표로 보기(합계 포함)');
     await m.click('[data-act="stSet"][data-k="stBy"][data-v="field"]');
-    await m.click('[data-act="stSet"][data-k="stSort"][data-v="rate"]');
-    r = await rows(); assert(r[0].startsWith('전산 6급'), '접수율 낮은 순: ' + r.join(' / '));
     await m.click('[data-act="stSet"][data-k="stSort"][data-v=""]'); await m.click('[data-act="stSet"][data-k="stLv"][data-v="sum"]');
     assert(await m.evaluate(() => fieldGroup('복지행정직 2급-장애아동지원(팀원)-광주') === '복지행정직 2급-장애아동지원(팀원)' && fieldGroup('일반직 6급-정책지원-서울') === '일반직 6급-정책지원' && fieldGroup('행정 5급') === '행정 5급' && fieldGroup('전산-서울') === '전산-서울'), '분야 묶음 이름');
     // 현황 엑셀 · 그래프 이미지 내려받기

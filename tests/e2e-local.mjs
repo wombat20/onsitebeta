@@ -150,7 +150,7 @@ try {
     await inp.press('Tab');
     await until(master, () => A('T01-0001').delay === 10);
     /* B1 10:00–10:25 +10 → B2 10:30 → 10:40 시작 (+10) */
-    await until(op, () => [...document.querySelectorAll('.sess')].some(s => /B2조/.test(s.textContent) && /10:40/.test(s.querySelector('.tm').textContent) && /\+10/.test(s.querySelector('.tm').textContent)));
+    await until(op, () => [...document.querySelectorAll('.sess')].some(s => /B2조/.test(s.textContent) && /10:40/.test(s.querySelector('.tm').textContent) && /10분 지연/.test(s.querySelector('.sft').textContent)));
     const roomDelay = await op.evaluate(() => roomDelay(J.sched.rooms[0]));
     assert(roomDelay === 10, 'roomDelay ' + roomDelay);
     return 'B2조 10:40 (+10)';

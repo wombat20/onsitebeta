@@ -148,7 +148,7 @@ try {
     v = await view();
     assert(v[1].s === '10:22' && v[1].pulled && v[2].s === '10:52' && v[2].pulled && await m.evaluate(() => pullOffers(viewNow()).length) === 0, '이후 면접도 모두: ' + JSON.stringify(v));
     /* 시작 시각 직접 지정: 표의 '시각 지정' → 원래보다 늦은 시각은 거절, 이른 시각은 그 시각에 시작 */
-    await m.click('#mon-body [data-act="pullSet"] >> nth=0');
+    await m.click('#mon-body [data-act="pullSet"] >> nth=1');   // 0번은 이미 시작한 B1 (시간이 지난 면접도 고칠 수 있어요)
     await m.waitForSelector('.modal #pl-t');
     const sid = await m.getAttribute('.modal [data-act="pullSetSave"]', 'data-id');
     const idx = await m.evaluate(id => sessions(J.sched.rooms[0], true).findIndex(x => x.it.id === id), sid);

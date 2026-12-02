@@ -150,6 +150,7 @@ EV_READY=true;
 let CONDUCT_BASE=[];
 let CONDUCT_NOS={};   // 행동 강령 id → 그 면접의 지원자들
 let CONDUCT_IN={};    // '지원자 도착 확인' id → 그 면접의 지원자들
+let CONDUCT_OUT={};   // 퇴실 안내 id → 그 면접의 지원자들
 const conductExtra=()=>Array.isArray(J.labels&&J.labels._conduct)?J.labels._conduct:[];
 /* 올린 시간표에 그 단계(준비실 이동·준비 시작·면접실 이동) 시각이 하나라도 있나요 · 없으면 화면에 그 열을 만들지 않아요 */
 const hasStep=k=>(J.all||[]).some(r=>r[k]);
@@ -225,7 +226,7 @@ function buildJ(){
       members:[],ps:T(r.start),pe:T(r.end),steps:{prepMove:r.prepMove,prepStart:r.prepStart,roomMove:r.roomMove},field:r.field});
     it.members.push(r.no);});
   J.sched.rooms=Object.values(rooms).sort((a,b)=>natCmp(a.name,b.name)).map(rm=>({name:rm.name,items:Object.values(rm.items).sort((a,b)=>a.ps-b.ps||natCmp(a.label,b.label))}));
-  CONDUCT_BASE=[];CONDUCT_NOS={};CONDUCT_IN={};
+  CONDUCT_BASE=[];CONDUCT_NOS={};CONDUCT_IN={};CONDUCT_OUT={};
   if(J.ready&&J.roster.length){
     /* 마스터가 고친 내용(labels._edit: 시각·내용·담당 또는 숨김)을 덮어써요 */
     const edits=(J.labels&&J.labels._edit&&typeof J.labels._edit==='object')?J.labels._edit:{};
@@ -234,11 +235,12 @@ function buildJ(){
     conductExtra().forEach(c=>{if(multi&&c.day&&c.day!==J.day)return;push({id:'ct-'+hash((c.day||'')+'|'+c.t+'|'+c.txt).toString(36),t:c.t,txt:c.txt,who:c.who||'상주'});});
     J.sched.rooms.forEach(rm=>rm.items.forEach(it=>{
       ['in','pm','rm','out'].forEach(k=>{CONDUCT_NOS[`c-${it.id}-${k}`]=it.members;});   // 그 면접의 지원자가 모두 결시면 자동 완료
+      CONDUCT_OUT[`c-${it.id}-out`]=it.members;   // 퇴실 안내는 모두 퇴실 체크되면 자동 완료
       CONDUCT_IN[`c-${it.id}-in`]=it.members;                                              // 도착 확인은 모두 접수되면 자동 완료
       push({id:`c-${it.id}-in`,t:HM(Math.min(...it.members.map(no=>T(J.arrive[no])))),txt:`${rm.name} · ${it.label} 지원자 도착 확인`,who:'접수'});
       if(it.steps.prepMove)push({id:`c-${it.id}-pm`,t:it.steps.prepMove,txt:`${rm.name} · ${it.label} ${stepLabel('prepMove',rm.name)} 안내`.replace('안내 안내','안내'),who:'인솔'});
       if(it.steps.roomMove)push({id:`c-${it.id}-rm`,t:it.steps.roomMove,txt:`${rm.name} · ${it.label} 면접실 이동 안내`,who:'인솔'});
-      push({id:`c-${it.id}-out`,t:HM(it.pe),txt:`${rm.name} · ${it.label} 퇴실 안내 · 전자기기 반환`,who:'접수'});
+      push({id:`c-${it.id}-out`,t:HM(it.pe),txt:`${rm.name} · ${it.label} 퇴실 안내${CONFIG.useDevice?' · 전자기기 반환':''}`,who:'접수'});
     }));
   }
 }
@@ -429,6 +431,8 @@ function conductList(){
       const nos=CONDUCT_NOS[c.id];if(!(d&&d.done)&&nos&&nos.length&&nos.every(no=>A(no).status==='불참'))return Object.assign({},c,{done:true,at:'',by:'결시 자동',auto:true});
       /* 도착 확인: 결시를 뺀 전원이 접수되면 자동으로 완료 처리해요 */
       const arr=CONDUCT_IN[c.id];if(!(d&&d.done)&&arr&&arr.length&&arr.every(no=>A(no).status==='접수'||A(no).status==='불참'))return Object.assign({},c,{done:true,at:'',by:'접수 완료',auto:true});
+      /* 퇴실 안내: 결시를 뺀 전원이 퇴실 체크되면 자동으로 완료 처리해요 */
+      const out=CONDUCT_OUT[c.id];if(!(d&&d.done)&&out&&out.length&&out.some(no=>A(no).status!=='불참')&&out.every(no=>A(no).outR||A(no).status==='불참'))return Object.assign({},c,{done:true,at:'',by:'퇴실 완료',auto:true});
       return Object.assign({},c,{done:!!(d&&d.done),at:d&&d.at,by:d&&d.by});})
     .sort((a,b)=>T(a.t)-T(b.t));
 }

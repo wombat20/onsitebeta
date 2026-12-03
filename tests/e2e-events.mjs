@@ -576,7 +576,7 @@ try {
   await ctx2.close();
 
   /* ================= 3) 운영자 화면 · 날짜에 따른 보기 규칙 (가짜 서버) ================= */
-  console.log('[3] 운영자 화면: 지난 날은 안 보이고 · 오늘은 기록 · 내일은 미리 보기만');
+  console.log('[3] 운영자 화면: 오늘은 기록 · 지난 날과 내일은 보기만');
   {
     const OUID = '33333333-3333-4333-8333-333333333333';
     const ymd = off => { const d = new Date(); d.setDate(d.getDate() + off); return `${d.getFullYear()}.${String(d.getMonth() + 1).padStart(2, '0')}.${String(d.getDate()).padStart(2, '0')}`; };
@@ -613,15 +613,15 @@ try {
       const nx = await O.evaluate(() => ({ day: J.day, nos: R().map(r => r.no).join(), locked: dayLocked(), ok: setApp('X2', { status: '접수' }, 't', ''), st: A('X2').status, text: document.querySelector('#main').innerText.includes('미리 보기') }));
       assert(nx.day === '2일차' && nx.nos === 'X2' && nx.locked && nx.ok === false && nx.st === '' && nx.text, '내일은 보기 전용: ' + JSON.stringify(nx));
     });
-    await step('오늘이 2일차: 지난 1일차는 탭에도 없고 볼 수 없어요', async () => {
+    await step('오늘이 2일차: 지난 1일차도 볼 수 있지만 보기 전용', async () => {
       await openAt(ymd(-1));
-      const st = await O.evaluate(() => ({ day: J.day, tabs: [...document.querySelectorAll('[data-act="day"]')].map(b => b.innerText.trim()), nos: R().map(r => r.no).join(), allowed: opDays().join(), locked: dayLocked(), back: (setDay('1일차'), J.day) }));
-      assert(st.day === '2일차' && st.tabs.length === 2 && !st.tabs.some(t => /1일차/.test(t)) && st.nos === 'X2' && st.allowed === '2일차,3일차' && !st.locked && st.back === '2일차', JSON.stringify(st));
+      const st = await O.evaluate(() => { const o = { day: J.day, tabs: [...document.querySelectorAll('[data-act="day"]')].map(b => b.innerText.trim()), nos: R().map(r => r.no).join(), locked: dayLocked() }; setDay('1일차'); o.back = J.day; o.kind = dayLockKind(); o.n = R().length; o.wrote = setApp(R()[0].no, { status: '접수' }, 't', ''); o.st = A(R()[0].no).status; setDay('2일차'); return o; });
+      assert(st.day === '2일차' && st.tabs.length === 3 && /^1일차.*지난 날/.test(st.tabs[0]) && st.nos === 'X2' && !st.locked && st.back === '1일차' && st.kind === 'past' && st.n > 0 && st.wrote === false && st.st !== '접수', JSON.stringify(st));
     });
-    await step('면접이 모두 끝난 뒤: 운영자 화면에는 명단이 보이지 않아요', async () => {
+    await step('면접이 모두 끝난 뒤: 운영자 화면에 명단이 보기 전용으로 남아요', async () => {
       await openAt(ymd(-5));
-      const st = await O.evaluate(() => ({ ended: J.ended, n: R().length, text: document.querySelector('#main').innerText }));
-      assert(st.ended && st.n === 0 && st.text.includes('면접이 끝났어요') && !st.text.includes('날짜X'), JSON.stringify(st).slice(0, 300));
+      const st = await O.evaluate(() => ({ ended: !!J.ended, n: R().length, kind: dayLockKind(), wrote: setApp(R()[0].no, { status: '접수' }, 't', ''), text: document.querySelector('#main').innerText }));
+      assert(!st.ended && st.n > 0 && st.kind === 'past' && st.wrote === false && st.text.includes('지난 날') && !st.text.includes('면접이 끝났어요'), JSON.stringify(st).slice(0, 300));
     });
     await ctx3.close();
   }

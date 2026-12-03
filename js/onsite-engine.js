@@ -180,21 +180,25 @@ function viewNow(){
 }
 /* ---------- 날짜에 따른 보기 규칙 ----------
    마스터: 어느 일차든 보고 고칠 수 있어요 (오늘이 아닌 날이면 화면에 안내만).
-   운영자: 지난 날은 볼 수 없고, 오늘은 기록할 수 있고, 내일 이후는 미리 보기만(보기 전용) 돼요.
-           면접이 모두 끝난 뒤에는 명단이 보이지 않아요.
+   운영자: 오늘은 기록할 수 있고, 지난 날과 내일 이후는 볼 수만 있어요(보기 전용).
+           면접이 모두 끝난 뒤에도 명단은 보기 전용으로 남아요.
    면접 시작 전(준비·테스트)과 테스트 시각(?t=)에는 막지 않아요. */
 const opRule=()=>EV_APP==='operator'&&EV_MODE==='sb'&&FIXED==null&&!!CONFIG.date;   // 비상용 로컬 모드에는 적용하지 않아요
 /* 운영자가 볼 수 있는 일차 (오늘부터) */
-function opDays(){if(!opRule()||!multiDay())return J.days.slice();const t=todayDayIdx();return t>=0?J.days.slice(t):(todayStr()<CONFIG.date?J.days.slice():[]);}
+function opDays(){return J.days.slice();}   // 지난 날도 볼 수 있어요 (보기 전용)
 /* 운영자 화면: 면접 기간이 모두 지났나요 */
-function opEnded(){if(!opRule())return false;const t=todayStr();const last=multiDay()?dayDate(J.days.length-1):(CONFIG.dateEnd||CONFIG.date);return !!last&&t>last;}
+function opEnded(){return false;}   // 끝난 뒤에도 명단은 보여요 (보기 전용)
 /* 보기 전용인가요 (운영자가 내일 이후 일차를 미리 볼 때) */
 function dayLocked(){
-  if(!opRule()||!J.ready||!multiDay())return false;
-  const t=todayStr();if(t<CONFIG.date)return false;
-  const d=dayDate(Math.max(0,J.days.indexOf(J.day)));return !!d&&d>t;
+  return !!dayLockKind();
 }
-function dayLockKind(){return dayLocked()?'future':'';}
+/* 운영자가 오늘이 아닌 날을 볼 때: 'past' 지난 날 · 'future' 아직 시작 전 (둘 다 보기 전용) */
+function dayLockKind(){
+  if(!opRule()||!J.ready)return '';
+  const t=todayStr();if(t<CONFIG.date)return '';
+  const d=multiDay()?dayDate(Math.max(0,J.days.indexOf(J.day))):CONFIG.date;
+  return !d||d===t?'':(d>t?'future':'past');
+}
 function useDay(d){DAY_PICK=d;buildJ();if(typeof applyDB==='function')applyDB();}
 /* 고른 일차는 '오늘 하루'만 기억해요 → 다음 날 화면을 열면 그날 일차가 먼저 열려요 (어제 보던 1일차가 그대로 뜨지 않게) */
 function setDay(d){try{sessionStorage.setItem(dayStoreKey(),todayStr()+'|'+d);}catch(e){}useDay(d);}

@@ -355,8 +355,8 @@ try {
 
   await step('조별 면접은 입실·퇴실·DELAY 가 조에 하나 · 개별 면접은 사람마다', async () => {
     // 지금 명단: B1조(P1 불참·P2·P3) · B2조(P4) · B3조(P5) → P4·P5 는 한 명짜리라 사람마다
-    assert(await m.locator('[data-grpchk$=":inR"]').count() === 1 && await m.locator('[data-grpdelay]').count() === 1 && await m.locator('[data-appchk$=":inR"]').count() === 2, '칸 개수');
-    await m.check('[data-grpchk$=":inR"]');
+    assert(await m.locator('[data-grpchk$=":inR"]').count() >= 2 && await m.locator('[data-grpdelay]').count() === 1 && await m.locator('[data-appchk$=":inR"]').count() === 2, '칸 개수');
+    await m.click('[data-grpchk$=":inR"]:not([disabled]) >> nth=0');   // 조원 줄마다 체크박스가 있고, 하나를 누르면 조 전체에 적용
     let st = await m.evaluate(() => ['P1', 'P2', 'P3'].map(n => !!A(n).inR));
     assert(st.join() === 'false,true,true', '조 전체 입실(불참 제외): ' + st.join());
     await m.fill('[data-grpdelay]', '6'); await m.locator('[data-grpdelay]').blur();
